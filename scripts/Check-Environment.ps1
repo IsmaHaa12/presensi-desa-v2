@@ -1,14 +1,10 @@
-# SIPDES V2 developer environment preflight
-$ErrorActionPreference = 'Stop'
-Write-Host 'SIPDES V2 - read-only developer preflight'
-foreach ($name in @('php','composer','node','npm.cmd','git','mysql','mariadb')) {
+# SIPDES V2 TypeScript preflight
+$ErrorActionPreference = 'Continue'
+Write-Host 'SIPDES V2 - TypeScript developer preflight (read-only)'
+foreach ($name in @('node','npm.cmd','pnpm.cmd','corepack.cmd','git','docker','psql')) {
   $cmd = Get-Command $name -ErrorAction SilentlyContinue
-  if ($cmd) {
-    Write-Host ("--- " + $name)
-    & $cmd.Source --version
-  } else { Write-Host ("MISSING: " + $name) }
+  if ($cmd) { Write-Host ("--- " + $name); & $cmd.Source --version }
+  else { Write-Host ("NOT FOUND: " + $name) }
 }
-if (Get-Command php -ErrorAction SilentlyContinue) {
-  php -r 'foreach (["ctype","curl","dom","fileinfo","filter","hash","mbstring","openssl","pcre","pdo","pdo_mysql","session","tokenizer","xml","zip","gd"] as $e) { echo $e, ": ", extension_loaded($e) ? "OK" : "MISSING", PHP_EOL; } echo "Argon2id: ", defined("PASSWORD_ARGON2ID") ? "OK" : "MISSING", PHP_EOL;'
-}
-Write-Host 'No packages installed and no configuration changed.'
+Write-Host 'Docker and psql are optional if a suitable PostgreSQL instance is available.'
+Write-Host 'No packages installed or configuration changed.'
