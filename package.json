@@ -1,0 +1,14 @@
+{
+  "name": "sipdes-v2",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=22.13.1 <23"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:status": "docker compose ps"
+  }
+}
