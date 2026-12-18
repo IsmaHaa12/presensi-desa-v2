@@ -7,6 +7,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch(() => {
-  console.error('SIPDES API could not start. Check the database configuration and whether port 3000 is available.');
+  console.error('SIPDES API could not start. Check authentication configuration, the database, and port 3000.');
   process.exitCode = 1;
 });

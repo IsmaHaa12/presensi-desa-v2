@@ -7,6 +7,8 @@ Use Node.js 22.24.0 or a later security-patched 22.x release and the pinned pnpm
 
 The [Phase 1.5.2 runtime remediation report](docs/runtime-remediation.md) records the current Windows and Docker security gate. The [Phase 1.5.1 runtime security report](docs/runtime-security-hardening.md) records the earlier host upgrades.
 
+The [Phase 1.6 authentication guide](docs/authentication.md) explains the local HTTP opt-in, synthetic account bootstrap, and permission matrix. Authentication on a loopback HTTP origin requires the explicit opt-in in the API process.
+
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
 
@@ -20,7 +22,12 @@ The [Phase 1.5.2 runtime remediation report](docs/runtime-remediation.md) record
 3. Start the apps in separate terminals.
 
    ```powershell
+   $env:AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true'
+   $env:AUTH_ORIGIN = 'http://127.0.0.1:5173'
    pnpm.cmd --filter @sipdes/api dev
+   ```
+
+   ```powershell
    pnpm.cmd --filter @sipdes/web dev
    ```
 
@@ -34,6 +41,8 @@ Prisma and the API accept `DATABASE_URL`. In local development, they can derive 
 pnpm.cmd typecheck
 pnpm.cmd build
 pnpm.cmd test:integration
+pnpm.cmd --filter @sipdes/api exec playwright install chromium
+pnpm.cmd test:browser
 pnpm.cmd audit
 pnpm.cmd audit --prod
 ```

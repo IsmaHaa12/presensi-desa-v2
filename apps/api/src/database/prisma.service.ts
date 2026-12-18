@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { resolveDatabaseUrl } from './database-url.js';
 
 export function createPostgresAdapter(connectionString: string) {
@@ -10,10 +10,18 @@ export function createPostgresAdapter(connectionString: string) {
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
+  private readonly schema: string;
+
   constructor() {
     const databaseUrl = resolveDatabaseUrl();
     if (!databaseUrl) throw new Error('DATABASE_URL is required to start the API.');
     super({ adapter: createPostgresAdapter(databaseUrl) });
+    this.schema = new URL(databaseUrl).searchParams.get('schema') ?? 'public';
+  }
+
+  table(name: string): Prisma.Sql {
+    const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+    return Prisma.raw(`${quote(this.schema)}.${quote(name)}`);
   }
 
   async ping(): Promise<void> {

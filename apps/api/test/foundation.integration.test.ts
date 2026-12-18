@@ -1,25 +1,13 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { healthResponseSchema, readinessResponseSchema } from '@sipdes/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { resolveDatabaseUrl } from '../src/database/database-url.js';
-import { createPostgresAdapter, PrismaService } from '../src/database/prisma.service.js';
-import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
+import { PrismaService } from '../src/database/prisma.service.js';
+import { createTestDatabase } from './test-database.js';
 
-const schema = `sipdes_test_${randomUUID().replaceAll('-', '')}`;
-const schemaIdentifier = Prisma.raw(`"${schema}"`);
-const run = promisify(execFile);
-const require = createRequire(import.meta.url);
-const workdir = fileURLToPath(new URL('../', import.meta.url));
-
-let admin: PrismaClient | undefined;
-let schemaCreated = false;
+let isolated: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+let schema: string;
 let app: NestExpressApplication | undefined;
 let database: PrismaService;
 let origin: string;
@@ -30,27 +18,9 @@ const scheduleTime = (hour: string) => new Date(`1970-01-01T${hour}:00.000Z`);
 const syntheticHash = 'integration-fixture';
 
 beforeAll(async () => {
-  const databaseUrl = resolveDatabaseUrl();
-  if (!databaseUrl) throw new Error('Set DATABASE_URL or initialize the Compose development database.');
-
-  admin = new PrismaClient({ adapter: createPostgresAdapter(databaseUrl) });
-  await admin.$executeRaw`CREATE SCHEMA ${schemaIdentifier}`;
-  schemaCreated = true;
-
-  const isolatedUrl = new URL(databaseUrl);
-  isolatedUrl.searchParams.set('schema', schema);
-  vi.stubEnv('DATABASE_URL', isolatedUrl.href);
-
-  try {
-    const cli = join(dirname(require.resolve('prisma/package.json')), 'build/index.js');
-    await run(process.execPath, [cli, 'migrate', 'deploy'], {
-      cwd: workdir,
-      timeout: 20_000,
-      windowsHide: true,
-    });
-  } catch {
-    throw new Error('Prisma could not deploy the migration into the integration test schema.');
-  }
+  isolated = await createTestDatabase();
+  schema = isolated.schema;
+  vi.stubEnv('DATABASE_URL', isolated.url);
 
   app = await createApp(false);
   database = app.get(PrismaService);
@@ -63,11 +33,7 @@ afterAll(async () => {
     await app?.close();
   } finally {
     vi.unstubAllEnvs();
-    try {
-      if (admin && schemaCreated) await admin.$executeRaw`DROP SCHEMA ${schemaIdentifier} CASCADE`;
-    } finally {
-      await admin?.$disconnect();
-    }
+    await isolated?.dispose();
   }
 });
 
@@ -138,7 +104,8 @@ describe('initial PostgreSQL migration', () => {
       WHERE table_schema = ${schema} ORDER BY table_name
     `;
     expect(tables.map(({ table_name }) => table_name)).toEqual([
-      '_prisma_migrations', 'attendance', 'attendance_evidence', 'audit_events', 'employees', 'holidays',
+      '_prisma_migrations', 'attendance', 'attendance_evidence', 'audit_events', 'auth_login_limits',
+      'auth_sessions', 'employees', 'holidays',
       'idempotency_keys', 'leave_days', 'leave_requests', 'qr_challenges', 'settings', 'users', 'work_schedules',
     ]);
     const columns = await database.$queryRaw<{

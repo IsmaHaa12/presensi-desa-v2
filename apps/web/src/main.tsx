@@ -1,27 +1,202 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { healthResponseSchema } from '@sipdes/contracts';
+import type { Role, SessionResponse } from '@sipdes/contracts';
+import { AuthRequestError, checkDashboard, getSession, login, logout } from './auth-api';
+import './styles.css';
+
+const roleLabels: Record<Role, string> = {
+  admin: 'Administrator', supervisor: 'Penyelia', employee: 'Pegawai',
+};
+const expiredMessage = 'Sesi berakhir. Silakan masuk kembali.';
+
+type View =
+  | { kind: 'loading' }
+  | { kind: 'guest'; message?: string }
+  | { kind: 'signed-in'; session: SessionResponse };
 
 function App() {
-  const [status, setStatus] = useState('Memeriksa API…');
+  const [view, setView] = useState<View>({ kind: 'loading' });
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const revision = useRef(0);
+  const mutating = useRef(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetch('/api/health', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Request failed');
-        healthResponseSchema.parse(await response.json());
-        setStatus('API terhubung');
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setStatus('API tidak tersedia');
+  const restore = useCallback(async (fromReturn = false) => {
+    if (mutating.current) return;
+    const requested = ++revision.current;
+    try {
+      const session = await getSession();
+      if (requested === revision.current) setView({ kind: 'signed-in', session });
+    } catch (error) {
+      if (requested !== revision.current) return;
+      const anonymous = error instanceof AuthRequestError && error.status === 401;
+      setView((previous) => {
+        if (anonymous && previous.kind === 'guest') return previous;
+        return { kind: 'guest', message: anonymous
+          ? (previous.kind === 'signed-in' || (!fromReturn && window.location.pathname.startsWith('/dashboard'))
+            ? expiredMessage : undefined)
+          : 'Layanan masuk tidak tersedia. Silakan coba lagi.' };
       });
-
-    return () => controller.abort();
+    }
   }, []);
 
-  return <main><h1>SIPDES V2</h1><p role="status">{status}</p></main>;
+  useEffect(() => {
+    void restore();
+    function checkReturningPage(event: PageTransitionEvent) {
+      if (event.persisted) {
+        setView({ kind: 'loading' });
+        void restore(true);
+      }
+    }
+    function checkForeground() {
+      if (document.visibilityState === 'visible') void restore(true);
+    }
+    window.addEventListener('pageshow', checkReturningPage);
+    document.addEventListener('visibilitychange', checkForeground);
+    return () => {
+      revision.current++;
+      window.removeEventListener('pageshow', checkReturningPage);
+      document.removeEventListener('visibilitychange', checkForeground);
+    };
+  }, [restore]);
+
+  const session = view.kind === 'signed-in' ? view.session : null;
+  useEffect(() => {
+    if (view.kind === 'loading') return;
+    const route = session ? `/dashboard/${session.user.role}` : '/masuk';
+    if (window.location.pathname !== route) window.history.replaceState(null, '', route);
+    document.title = session ? `Dasbor ${roleLabels[session.user.role]} | SIPDES` : 'Masuk | SIPDES';
+  }, [session, view.kind]);
+
+  useEffect(() => {
+    if (!session) return;
+    const timer = window.setTimeout(() => {
+      setView((previous) => previous.kind === 'signed-in' && previous.session === session
+        ? { kind: 'guest', message: expiredMessage } : previous);
+    }, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [session]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (mutating.current) return;
+    const fields = new FormData(event.currentTarget);
+    const passwordField = event.currentTarget.elements.namedItem('password');
+    if (passwordField instanceof HTMLInputElement) passwordField.value = '';
+    mutating.current = true;
+    revision.current++;
+    setPending(true);
+    setMessage('');
+    try {
+      const signedIn = await login({
+        username: String(fields.get('username') ?? ''), password: String(fields.get('password') ?? ''),
+      });
+      setView({ kind: 'signed-in', session: signedIn });
+    } catch (error) {
+      const status = error instanceof AuthRequestError ? error.status : 0;
+      setMessage(status === 401 ? 'Nama pengguna atau kata sandi salah.'
+        : status === 429 ? 'Terlalu banyak percobaan. Coba lagi dalam satu menit.'
+        : 'Tidak dapat masuk. Periksa isian dan coba lagi.');
+    } finally {
+      mutating.current = false;
+      setPending(false);
+    }
+  }
+
+  async function signOut() {
+    if (mutating.current) return;
+    mutating.current = true;
+    revision.current++;
+    setPending(true);
+    setMessage('');
+    try {
+      await logout();
+      setView({ kind: 'guest', message: 'Anda telah keluar.' });
+    } catch (error) {
+      if (error instanceof AuthRequestError && error.status === 401) {
+        setView({ kind: 'guest', message: expiredMessage });
+      } else {
+        setMessage('Tidak dapat keluar. Silakan coba lagi.');
+      }
+    } finally {
+      mutating.current = false;
+      setPending(false);
+    }
+  }
+
+  const expireSession = useCallback(() => {
+    revision.current++;
+    setMessage('');
+    setView({ kind: 'guest', message: expiredMessage });
+  }, []);
+
+  if (session) {
+    return <Dashboard session={session} pending={pending} error={message} onLogout={signOut} onExpired={expireSession} />;
+  }
+
+  return (
+    <main className="login-layout">
+      <section className="login-card" aria-labelledby="login-title">
+        <div className="brand">SIPDES</div>
+        <h1 id="login-title">Masuk ke SIPDES</h1>
+        {view.kind === 'loading' ? <p role="status">Memeriksa sesi…</p> : (
+          <>
+            {view.kind === 'guest' && view.message && <p role="status" className="notice">{view.message}</p>}
+            {message && <p role="alert" className="notice error">{message}</p>}
+            <form onSubmit={submit} aria-busy={pending}>
+              <label htmlFor="username">Nama pengguna</label>
+              <input id="username" name="username" autoComplete="username" required maxLength={128} autoCapitalize="none" />
+              <label htmlFor="password">Kata sandi</label>
+              <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={256} />
+              <button type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
+            </form>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function Dashboard({ session, pending, error, onLogout, onExpired }: {
+  session: SessionResponse;
+  pending: boolean;
+  error: string;
+  onLogout: () => void;
+  onExpired: () => void;
+}) {
+  const [access, setAccess] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const { id, role, username } = session.user;
+  useEffect(() => {
+    const controller = new AbortController();
+    void checkDashboard(role, controller.signal).then(() => setAccess('ready')).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof AuthRequestError && failure.status === 401) onExpired();
+      else setAccess('unavailable');
+    });
+    return () => controller.abort();
+  }, [id, role, onExpired]);
+
+  return (
+    <>
+      <header className="masthead">
+        <span className="brand">SIPDES</span>
+        <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
+          {pending ? 'Sedang keluar…' : 'Keluar'}
+        </button>
+      </header>
+      <main className="dashboard">
+        {error && <p role="alert" className="notice error">{error}</p>}
+        {access === 'loading' && <p role="status">Memuat dasbor…</p>}
+        {access === 'unavailable' && <p role="alert">Dasbor tidak dapat dibuka.</p>}
+        {access === 'ready' && (
+          <section className="dashboard-card" aria-labelledby="dashboard-title">
+            <h1 id="dashboard-title">Dasbor {roleLabels[role]}</h1>
+            <p>Anda masuk sebagai <strong>{username}</strong>.</p>
+          </section>
+        )}
+      </main>
+    </>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
