@@ -2,13 +2,19 @@
   "name": "sipdes-v2",
   "private": true,
   "version": "0.1.0",
-  "packageManager": "pnpm@10.12.1",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.13.1 <23"
   },
   "scripts": {
+    "typecheck": "pnpm --filter @sipdes/contracts build && pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "test:integration": "pnpm --filter @sipdes/contracts build && pnpm --filter @sipdes/api test:integration",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
-    "db:status": "docker compose ps"
+    "db:status": "docker compose ps",
+    "db:generate": "pnpm --filter @sipdes/api db:generate",
+    "db:deploy": "pnpm --filter @sipdes/api db:deploy",
+    "db:migrate:status": "pnpm --filter @sipdes/api db:migrate:status"
   }
 }

@@ -1,2 +1,41 @@
 # presensi-desa-v2
 Modern, secure, and mobile-first village attendance management system.
+
+## Local development
+
+Use Node.js 22 and the pinned pnpm 10.34.10. Use Node.js 22.24.0 or a later security-patched 22.x release for deployment or work with credentials. The commands below use `pnpm.cmd` on Windows PowerShell to work with script execution restrictions. On other platforms, use `pnpm`.
+
+1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
+2. Install, apply the checked-in migration, and build from the repository root.
+
+   ```powershell
+   pnpm.cmd install --frozen-lockfile
+   pnpm.cmd db:deploy
+   pnpm.cmd db:migrate:status
+   pnpm.cmd build
+   ```
+
+3. Start the apps in separate terminals.
+
+   ```powershell
+   pnpm.cmd --filter @sipdes/api dev
+   pnpm.cmd --filter @sipdes/web dev
+   ```
+
+The web app runs at `http://127.0.0.1:5173` and proxies `/api` to the backend on port 3000. `GET /api/health` checks API liveness. `GET /api/health/ready` queries PostgreSQL and returns HTTP 503 if the query fails. To smoke-test the built artifacts, run the API with `pnpm.cmd --filter @sipdes/api start` and the web preview with `pnpm.cmd --filter @sipdes/web preview` on port 4173.
+
+Prisma and the API accept `DATABASE_URL`. In local development, they can derive it from the root `.env` used by Compose. For production, set `DATABASE_URL` in the process environment and serve the web build and API through an HTTPS reverse proxy on the same origin. The API binds to loopback in this scaffold. Browser code receives no database configuration.
+
+## Verification
+
+```powershell
+pnpm.cmd typecheck
+pnpm.cmd build
+pnpm.cmd test:integration
+pnpm.cmd audit
+pnpm.cmd audit --prod
+```
+
+The integration suite needs a development PostgreSQL database and permission to create a schema. It deploys the migration into a uniquely named schema, writes synthetic fixtures through Prisma, runs HTTP tests against an ephemeral port, and drops the test schema at teardown.
+
+The initial schema uses ISO weekdays from Monday (1) through Sunday (7) and inclusive schedule effective dates. Leave day rows reference an approved request for the same employee through a composite foreign key. The future leave service must validate that its derived dates fall inside that request and coordinate with attendance writes.

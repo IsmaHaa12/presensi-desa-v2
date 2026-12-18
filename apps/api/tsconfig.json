@@ -1,8 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "CommonJS",
-    "moduleResolution": "Node",
+    "module": "NodeNext",
     "strict": true,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
