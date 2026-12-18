@@ -3,13 +3,15 @@ Modern, secure, and mobile-first village attendance management system.
 
 ## Local development
 
-Use Node.js 22 and the pinned pnpm 10.34.10. Use Node.js 22.24.0 or a later security-patched 22.x release for deployment or work with credentials. The commands below use `pnpm.cmd` on Windows PowerShell to work with script execution restrictions. On other platforms, use `pnpm`.
+Use Node.js 22.24.0 or a later security-patched 22.x release and the pinned pnpm 10.34.10. The commands below use `pnpm.cmd` on Windows PowerShell to work with script execution restrictions. On other platforms, use `pnpm`.
+
+The [Phase 1.5.1 runtime security report](docs/runtime-security-hardening.md) records the verified Windows and Docker setup and the remaining authentication gate.
 
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
 
    ```powershell
-   pnpm.cmd install --frozen-lockfile
+   pnpm.cmd install --frozen-lockfile --strict-peer-dependencies --engine-strict
    pnpm.cmd db:deploy
    pnpm.cmd db:migrate:status
    pnpm.cmd build

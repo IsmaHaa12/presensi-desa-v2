@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@10.34.10",
   "engines": {
-    "node": ">=22.13.1 <23"
+    "node": ">=22.24.0 <23"
   },
   "scripts": {
     "typecheck": "pnpm --filter @sipdes/contracts build && pnpm -r typecheck",
