@@ -1,7 +1,7 @@
 # Database engineering — Phase 1.4
-Status: proposed design, not executed. Target MySQL 8+ or compatible MariaDB with InnoDB; exact versions pending preflight.
+Status: proposed design, not executed. Target PostgreSQL; exact supported version pending preflight.
 ## Scope and conventions
-Single village, one work shift per business date initially. UTC DATETIME(6) for instants; DATE for business date derived server-side in configured timezone (default Asia/Jakarta). BIGINT unsigned primary keys; foreign keys restrict deletion of historical records. No production data in fixtures. All schema changes via Laravel migrations after scaffold.
+Single village, one work shift per business date initially. PostgreSQL timestamptz(6) for instants; DATE for business date derived server-side in configured timezone (default Asia/Jakarta). BIGINT generated identity primary keys; foreign keys restrict deletion of historical records. No production data in fixtures. All schema changes via Prisma migrations (custom SQL for constraints where needed) after scaffold.
 ## Tables
 | Table | Key fields and constraints |
 |---|---|
@@ -14,8 +14,8 @@ Single village, one work shift per business date initially. UTC DATETIME(6) for 
 | qr_challenges | id, token_digest unique, purpose, issued_at, expires_at, revoked_at nullable, issuer_user_id FK |
 | leave_requests | id, employee_id FK, start_date, end_date, category, status, reason, decided_by nullable FK, decided_at nullable |
 | leave_days | id, leave_request_id FK, employee_id FK, business_date; unique(employee_id,business_date); approved days only |
-| audit_events | id, actor_user_id nullable FK, action, target_type, target_id, sanitized metadata JSON, created_at |
-| settings | key unique, validated JSON value, updated_by FK, updated_at |
+| audit_events | id, actor_user_id nullable FK, action, target_type, target_id, sanitized metadata JSONB, created_at |
+| settings | key unique, validated JSONB value, updated_by FK, updated_at |
 | idempotency_keys | id, user_id FK, operation, request_key, request_digest, result_reference, expires_at; unique(user_id,operation,request_key) |
 ## Invariants
 Roles and statuses use application enums and database checks where supported. Check-out cannot precede check-in. Leave end >= start; challenge expiry > issue. Employee/user linkage must agree. No cascading deletion of attendance or audit. Deactivate accounts instead. Absence is derived from expected working days minus valid attendance/approved leave; do not silently mark future dates absent.
