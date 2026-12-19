@@ -4,11 +4,12 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AuthModule } from './auth/auth.module.js';
+import { AttendanceModule } from './attendance/attendance.module.js';
 import { EmployeeModule } from './employees/employee.module.js';
 import { HealthModule } from './health/health.module.js';
 import { SafeHttpErrors, securityHeaders } from './security.js';
 
-@Module({ imports: [AuthModule, HealthModule, EmployeeModule] })
+@Module({ imports: [AuthModule, HealthModule, EmployeeModule, AttendanceModule] })
 class AppModule {}
 
 export async function createApp(logger: false | LogLevel[] = ['log', 'warn']) {

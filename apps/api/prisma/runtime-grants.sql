@@ -15,3 +15,23 @@ GRANT SELECT (id, employee_code, name, position, active, version, user_id, updat
     UPDATE (employee_code, name, position, active)
     ON TABLE :"app_schema".employees TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION :"app_schema".provision_employee_account(BIGINT, INTEGER, TEXT, TEXT) TO :"runtime_role";
+GRANT SELECT (id, token_digest, purpose, issued_at, expires_at, revoked_at, issuer_user_id),
+    INSERT (token_digest, purpose, issued_at, expires_at, issuer_user_id), UPDATE (revoked_at)
+    ON TABLE :"app_schema".qr_challenges TO :"runtime_role";
+GRANT SELECT (challenge_id, employee_id), INSERT (challenge_id, employee_id)
+    ON TABLE :"app_schema".attendance_qr_uses TO :"runtime_role";
+GRANT SELECT (id, employee_id, business_date, check_in_at, check_out_at, status, scheduled_start_at, scheduled_end_at, grace_minutes),
+    INSERT (employee_id, business_date, check_in_at, status, scheduled_start_at, scheduled_end_at, grace_minutes), UPDATE (check_out_at)
+    ON TABLE :"app_schema".attendance TO :"runtime_role";
+GRANT SELECT (id, attendance_id, event_type, object_key, mime, byte_size, sha256),
+    INSERT (attendance_id, event_type, object_key, mime, byte_size, sha256)
+    ON TABLE :"app_schema".attendance_evidence TO :"runtime_role";
+GRANT SELECT (id, user_id, operation, request_key, request_digest, result_reference, expires_at),
+    INSERT (user_id, operation, request_key, request_digest, result_reference, expires_at)
+    ON TABLE :"app_schema".idempotency_keys TO :"runtime_role";
+GRANT SELECT (employee_id, business_date) ON TABLE :"app_schema".leave_days TO :"runtime_role";
+GRANT SELECT (id, weekday, start_time, end_time, grace_minutes, effective_from, effective_to),
+    INSERT (weekday, start_time, end_time, grace_minutes, effective_from, effective_to), UPDATE (effective_to)
+    ON TABLE :"app_schema".work_schedules TO :"runtime_role";
+GRANT SELECT (id, business_date, label), INSERT (business_date, label), UPDATE (label)
+    ON TABLE :"app_schema".holidays TO :"runtime_role";

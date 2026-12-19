@@ -48,3 +48,4 @@ export type MfaProof = z.infer<typeof mfaProofSchema>;
 export type MfaStage = z.infer<typeof mfaPendingSchema>['stage'];
 
 export * from './employees.js';
+export * from './attendance.js';

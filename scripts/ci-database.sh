@@ -99,6 +99,7 @@ case ${1:-} in
     [[ $(runtime_sql -Atc 'SELECT current_user') == sipdes_runtime ]]
     runtime_sql -c 'SELECT id FROM public.users FOR NO KEY UPDATE'
     runtime_sql -c 'SELECT id, employee_code, name, version FROM public.employees'
+    runtime_sql -c 'SELECT employee_id, business_date FROM public.leave_days'
     denied 'CREATE TABLE public.runtime_ddl_probe (id int)'
     denied 'CREATE TEMP TABLE runtime_temp_probe (id int)'
     denied 'UPDATE public.users SET password_hash = NULL'
@@ -107,6 +108,10 @@ case ${1:-} in
     denied 'UPDATE public.employees SET user_id = NULL'
     denied 'UPDATE public.employees SET version = 1'
     denied 'DELETE FROM public.employees'
+    denied 'UPDATE public.attendance SET check_in_at = now()'
+    denied 'DELETE FROM public.attendance_evidence'
+    denied 'UPDATE public.qr_challenges SET token_digest = NULL'
+    denied 'SELECT reason FROM public.leave_requests'
     denied 'SELECT * FROM public._prisma_migrations'
     denied 'SELECT metadata FROM public.audit_events'
     denied 'DELETE FROM public.audit_events'

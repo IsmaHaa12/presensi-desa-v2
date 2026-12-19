@@ -1,6 +1,6 @@
 # Foundation gate
 
-The [Foundation gate workflow](../.github/workflows/foundation.yml) runs on pushes to the foundation branch, the Phase 2 employee branch and main, and on pull requests targeting main. It uses GitHub-hosted Ubuntu 24.04 runners with bounded job lifetimes and cancellation for superseded runs on the same ref. The workflow tests and scans source. A release or deployment requires its own review.
+The [Foundation gate workflow](../.github/workflows/foundation.yml) runs on pushes to the foundation, employee management, attendance and main branches, and on pull requests targeting main. It uses GitHub-hosted Ubuntu 24.04 runners with bounded job lifetimes and cancellation for superseded runs on the same ref. The workflow tests and scans source. A release or deployment requires its own review.
 
 ## Reproducing verification
 
@@ -23,6 +23,7 @@ The restore check creates one custom-format logical archive after the runtime-ro
 - The **supply-chain** artifact contains a CycloneDX application SBOM including development dependencies, the complete PostgreSQL image vulnerability report, the scanner version and advisory database timestamp, and the blocking and reviewed findings for synthetic CI. HIGH and CRITICAL findings block the job unless they match the exact advisory, component, installed version and digest in the time-limited review. Deployment retains its own security gate. [Trivy v0.77.0](https://github.com/aquasecurity/trivy/releases/tag/v0.77.0) · [Synthetic CI image review](../.github/postgres-ci-image-review.json)
 - Artifacts are retained for 14 days. Database dumps, environment files, and session or authentication secrets are excluded.
 - The **employee-interface-screenshots** artifact contains desktop and mobile Chromium screenshots produced after the browser reaches the synthetic employee roster.
+- The **attendance-interface-screenshots** artifact contains the administrator QR screen after revocation and the mobile employee attendance history. Chromium tests use simulated camera streams with synthetic frames.
 
 ## Security control matrix
 
@@ -31,6 +32,7 @@ The restore check creates one custom-format logical archive after the runtime-ro
 | Identity, session and MFA | PostgreSQL and Chromium coverage of account state, replay, rotation, recovery, CSRF, and throttling. Startup rejects reuse of a configured CSRF secret as the MFA encryption key. | Validate ingress rate limiting, HTTPS configuration, security key delivery, and administrator recovery. |
 | Authorization and data boundaries | Role tests, denied operations through a separate database login, and runtime-role authentication smoke. | Design employee-object authorization and data retention before using real records. |
 | Employee lifecycle and provisioning | Employee API scenarios run through a separate database login with the checked-in grants. Version and uniqueness races, session revocation, audit rollback, restricted database operations and the responsive browser workflow are tested. | Approve roster access, credential handoff, identifier policy and retention before admitting real records. |
+| Attendance integrity and evidence privacy | PostgreSQL tests exercise challenge expiry, replay, transactional retries, owner-only evidence reads, and cleanup. Chromium uses a simulated camera for QR and JPEG capture. The runtime grants protect existing attendance timestamps, QR digests, and evidence from edits or deletion. | Verify rollout with actual mobile devices and a coordinated photo and database backup plan before deployment. |
 | HTTP hardening | Cache and frame-policy assertions, sanitized errors and production cookie attributes. | Validate headers and caching through the selected HTTPS edge. |
 | Database durability and least privilege | Fresh and repeat migration, checksum and drift checks, constrained login, logical backup and restore with synthetic data. | Drill restore against the actual deployment topology with its grants, backup encryption and key access. |
 | Dependency and image integrity | Frozen pnpm lockfile, SHA-pinned actions, checksum-pinned scanners, CycloneDX inventory, dependency advisories and digest-pinned image scan with a time-limited review for isolated CI. | Review new advisories and update pins through review. Configure repository rules to require both checks. |

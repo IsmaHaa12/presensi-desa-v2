@@ -1,0 +1,345 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readdir, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import {
+  attendanceErrors, attendanceHistorySchema, qrChallengeSchema, receiptSchema, type AttendanceEvent, type Role,
+} from '@sipdes/contracts';
+import sharp from 'sharp';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { AttendanceClock, businessDay, dateOnly } from '../src/attendance/attendance-clock.js';
+import { EvidenceStorage, maxEvidenceBytes, sha256 } from '../src/attendance/evidence.js';
+import { tokenDigest } from '../src/auth/auth-http.js';
+import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
+import { createPostgresAdapter } from '../src/database/prisma.service.js';
+import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
+import { createEvidenceFixture } from './evidence-fixture.js';
+import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
+
+const roleName = 'sipdes_test_api_' + randomUUID().replaceAll('-', '');
+const browserOrigin = 'http://127.0.0.1:5173';
+let app: NestExpressApplication | undefined;
+let db: PrismaClient;
+let isolated: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+let files: Awaited<ReturnType<typeof createEvidenceFixture>> | undefined;
+let api: string;
+let writtenRole = false;
+let now: Date;
+let index = 0;
+let jpeg: Buffer;
+let admin: Actor;
+
+type Actor = { id: bigint; cookie: string; employeeId?: bigint };
+function time(value: string) { return new Date('1970-01-01T' + value + 'Z'); }
+function syntheticImage(width = 320, height = 240) {
+  return sharp({ create: { width, height, channels: 3, background: { r: 94, g: 133, b: 116 } } });
+}
+
+beforeAll(async () => {
+  isolated = await createTestDatabase();
+  files = await createEvidenceFixture();
+  db = new PrismaClient({ adapter: createPostgresAdapter(isolated.url) });
+  const secret = randomBytes(24).toString('hex');
+  await db.$executeRaw(Prisma.raw('CREATE ROLE "' + roleName + '" LOGIN PASSWORD \'' + secret + '\''));
+  writtenRole = true;
+  await applyTestRuntimeGrants(db, isolated.schema, roleName);
+  const runtimeUrl = new URL(isolated.url);
+  runtimeUrl.username = roleName;
+  runtimeUrl.password = secret;
+  vi.stubEnv('DATABASE_URL', runtimeUrl.href);
+  vi.stubEnv('ATTENDANCE_EVIDENCE_DIR', files.path);
+  vi.stubEnv('AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'true');
+  vi.stubEnv('AUTH_ORIGIN', browserOrigin);
+  vi.stubEnv('AUTH_MFA_KEY', randomBytes(32).toString('base64url'));
+  app = await createApp(false);
+  vi.spyOn(app.get(AttendanceClock), 'now').mockImplementation(async () => new Date(now));
+  await app.listen(0, '127.0.0.1');
+  api = await app.getUrl() + '/api';
+  admin = await actor('admin');
+  jpeg = await syntheticImage().withExif({ IFD0: { Artist: 'Synthetic fixture metadata' } }).jpeg().toBuffer();
+});
+
+beforeEach(() => { now = new Date(Date.UTC(2032, 0, ++index * 2, 1, 5)); });
+
+afterAll(async () => {
+  try {
+    await app?.close();
+    await isolated?.dispose();
+    if (writtenRole) await db.$executeRaw(Prisma.raw('DROP ROLE "' + roleName + '"'));
+  } finally {
+    vi.unstubAllEnvs();
+    await db?.$disconnect();
+    await files?.dispose();
+  }
+});
+
+async function actor(role: Role, employeeActive = true): Promise<Actor> {
+  const user = await db.user.create({ data: {
+    username: 'synthetic-' + randomUUID(), passwordHash: 'fixture-no-password', role,
+  } });
+  if (role === 'admin') {
+    await db.adminMfa.create({ data: {
+      userId: user.id, lastUsedStep: 1n, encryptedSecret: app!.get(MfaVault).encrypt(user.id, newMfaSecret()),
+    } });
+  }
+  const employee = role === 'employee' ? await db.employee.create({
+    data: { userId: user.id, active: employeeActive, name: 'Pegawai Presensi Contoh', position: 'Simulasi' },
+  }) : undefined;
+  const token = randomBytes(32).toString('base64url');
+  await db.authSession.create({ data: {
+    userId: user.id, tokenDigest: tokenDigest(token), idleExpiresAt: new Date(Date.now() + 60_000),
+    absoluteExpiresAt: new Date(Date.now() + 300_000), mfaVerifiedAt: role === 'admin' ? new Date() : null,
+  } });
+  return { id: user.id, employeeId: employee?.id, cookie: 'sipdes_local_session=' + token };
+}
+
+async function shift(day = businessDay(now), start = '08:00:00', end = '16:00:00') {
+  const date = dateOnly(day);
+  return db.workSchedule.create({ data: {
+    weekday: date.getUTCDay() || 7, startTime: time(start), endTime: time(end), graceMinutes: 5,
+    effectiveFrom: date, effectiveTo: date,
+  } });
+}
+
+function get(path: string, caller?: Actor) {
+  return fetch(api + path, { headers: caller ? { cookie: caller.cookie } : {} });
+}
+
+async function write(path: string, caller: Actor, init: RequestInit) {
+  const response = await get('/auth/csrf', caller);
+  const { csrfToken } = await response.json() as { csrfToken: string };
+  const csrfCookie = response.headers.getSetCookie()[0].split(';')[0];
+  return fetch(api + path, {
+    ...init, method: init.method ?? 'POST',
+    headers: { cookie: caller.cookie + '; ' + csrfCookie, origin: browserOrigin, 'x-csrf-token': csrfToken, ...init.headers },
+  });
+}
+
+function json(path: string, caller: Actor, payload: unknown, method = 'POST') {
+  return write('/attendance' + path, caller, {
+    method, body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function challenge(purpose: AttendanceEvent = 'check_in') {
+  const response = await json('/challenges', admin, { purpose });
+  expect(response.status).toBe(201);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  return qrChallengeSchema.parse(await response.json());
+}
+
+function submit(caller: Actor, token: string, event: AttendanceEvent = 'check_in', key: string = randomUUID(),
+  data = jpeg, mime = 'image/jpeg') {
+  return write('/attendance/events/' + event, caller, {
+    body: Uint8Array.from(data),
+    headers: { 'content-type': mime, 'x-sipdes-qr': token, 'idempotency-key': key },
+  });
+}
+
+async function accepted(response: Response) {
+  expect(response.status).toBe(200);
+  return receiptSchema.parse(await response.json());
+}
+
+async function rejected(response: Response, status: number, message?: string) {
+  expect(response.status).toBe(status);
+  if (message) expect(await response.json()).toMatchObject({ message });
+}
+
+it('issues purpose-bound QR as an MFA administrator, stores only the digest, and refuses expired, revoked and wrong-purpose codes', async () => {
+  const employee = await actor('employee');
+  await shift();
+  await rejected(await json('/challenges', employee, { purpose: 'check_in' }), 403);
+  const qr = await challenge();
+  expect(new Date(qr.expiresAt).getTime() - now.getTime()).toBe(90_000);
+  expect(await db.qrChallenge.findUniqueOrThrow({ where: { id: BigInt(qr.id) } })).toMatchObject({
+    tokenDigest: sha256(qr.token), purpose: 'check_in', issuerUserId: admin.id,
+  });
+  await rejected(await submit(employee, qr.token, 'check_out'), 409, attendanceErrors.challenge);
+  await rejected(await json('/challenges/' + qr.id + '/revoke', admin, {}, 'PATCH'), 204);
+  await rejected(await submit(employee, qr.token), 409, attendanceErrors.challenge);
+  const expired = await challenge();
+  now = new Date(expired.expiresAt);
+  await rejected(await submit(employee, expired.token), 409, attendanceErrors.challenge);
+  expect(await db.attendance.count({ where: { employeeId: employee.employeeId } })).toBe(0);
+});
+
+it('records check-in at the inclusive grace boundary and check-out against the retained shift snapshot', async () => {
+  const employee = await actor('employee');
+  const schedule = await shift();
+  const start = await accepted(await submit(employee, (await challenge()).token));
+  expect(start).toMatchObject({ status: 'present', businessDate: businessDay(now), happenedAt: now.toISOString() });
+  // Checkout uses the original workday snapshot even after a policy adjustment.
+  await db.workSchedule.update({ where: { id: schedule.id }, data: { graceMinutes: 1 } });
+  now = new Date(now.getTime() + 8 * 60 * 60_000);
+  const end = await accepted(await submit(employee, (await challenge('check_out')).token, 'check_out'));
+  expect(end).toMatchObject({ id: start.id, happenedAt: now.toISOString() });
+  const response = await get('/attendance/history', employee);
+  expect(attendanceHistorySchema.parse(await response.json()).items[0]).toMatchObject({
+    id: start.id, checkInAt: start.happenedAt, checkOutAt: end.happenedAt, graceMinutes: 5,
+    evidence: [{ id: start.evidenceId, event: 'check_in' }, { id: end.evidenceId, event: 'check_out' }],
+  });
+});
+
+it('permits a shared QR for different employees and serializes concurrent submissions by the same employee', async () => {
+  await shift();
+  const first = await actor('employee');
+  const second = await actor('employee');
+  const qr = await challenge();
+  const results = await Promise.all([submit(first, qr.token), submit(first, qr.token), submit(second, qr.token)]);
+  expect(results.map(({ status }) => status).sort()).toEqual([200, 200, 409]);
+  expect(await results.find(({ status }) => status === 409)!.json()).toMatchObject({ message: attendanceErrors.replay });
+  expect(await db.attendanceQrUse.count({ where: { challengeId: BigInt(qr.id) } })).toBe(2);
+  const newQr = await challenge();
+  await rejected(await submit(first, newQr.token), 409, attendanceErrors.duplicate);
+  expect(await db.attendanceQrUse.count({ where: { challengeId: BigInt(newQr.id) } })).toBe(0);
+});
+
+it('returns the original receipt for concurrent and expired-QR idempotent retries and rejects changed image bytes', async () => {
+  await shift();
+  const employee = await actor('employee');
+  const qr = await challenge();
+  const key = randomUUID();
+  const results = await Promise.all([submit(employee, qr.token, 'check_in', key), submit(employee, qr.token, 'check_in', key)]);
+  const original = await accepted(results[0]);
+  expect(await accepted(results[1])).toEqual(original);
+  now = new Date(Date.parse(qr.expiresAt) + 1);
+  expect(await accepted(await submit(employee, qr.token, 'check_in', key))).toEqual(original);
+  const changed = await syntheticImage(321, 240).jpeg().toBuffer();
+  await rejected(await submit(employee, qr.token, 'check_in', key, changed), 409, attendanceErrors.idempotency);
+  expect(await db.attendanceEvidence.count({ where: { attendanceId: BigInt(original.id) } })).toBe(1);
+});
+
+it('uses the Jakarta business day across UTC midnight and blocks reuse of one QR across a Jakarta day boundary', async () => {
+  const employee = await actor('employee');
+  const earlier = businessDay(now);
+  now = new Date(earlier + 'T16:59:30.000Z');
+  await shift(earlier, '08:00:00', '23:59:59');
+  const qr = await challenge();
+  const first = await accepted(await submit(employee, qr.token));
+  expect(first).toMatchObject({ businessDate: earlier, status: 'late' });
+  now = new Date(now.getTime() + 40_000);
+  const later = businessDay(now);
+  expect(later).not.toBe(earlier);
+  expect(now.toISOString().slice(0, 10)).toBe(earlier);
+  await shift(later);
+  await rejected(await submit(employee, qr.token), 409, attendanceErrors.replay);
+  expect((await accepted(await submit(employee, (await challenge()).token))).businessDate).toBe(later);
+});
+
+it('enforces schedule presence, the shift-end boundary, holidays and check-in before checkout', async () => {
+  const employee = await actor('employee');
+  await rejected(await submit(employee, (await challenge('check_out')).token, 'check_out'), 409, attendanceErrors.missingCheckIn);
+  await rejected(await submit(employee, (await challenge()).token), 409, attendanceErrors.schedule);
+  await shift();
+  now = new Date(businessDay(now) + 'T09:00:00Z');
+  await rejected(await submit(employee, (await challenge()).token), 409, attendanceErrors.lateWindow);
+  await rejected(await json('/holidays', admin, { date: businessDay(now), label: 'Libur Contoh' }), 204);
+  await rejected(await submit(employee, (await challenge()).token), 409, attendanceErrors.holiday);
+});
+
+it('checks approved leave under the employee lock', async () => {
+  const employee = await actor('employee');
+  const day = dateOnly(businessDay(now));
+  await shift();
+  const leave = await db.leaveRequest.create({ data: {
+    employeeId: employee.employeeId!, startDate: day, endDate: day, category: 'Simulasi',
+    status: 'approved', reason: 'Synthetic', decidedById: admin.id, decidedAt: now,
+  } });
+  await db.leaveDay.create({ data: { employeeId: employee.employeeId!, leaveRequestId: leave.id, businessDate: day } });
+  await rejected(await submit(employee, (await challenge()).token), 409, attendanceErrors.holiday);
+});
+
+it('rejects disabled accounts and an inactive employee even if the linked account still has a session', async () => {
+  const disabled = await actor('employee');
+  const inactive = await actor('employee', false);
+  await db.employee.update({ where: { id: disabled.employeeId }, data: { active: false } });
+  const qr = await challenge();
+  await rejected(await submit(disabled, qr.token), 401);
+  await rejected(await submit(inactive, qr.token), 403, attendanceErrors.unavailable);
+});
+
+it('rejects malformed, non-JPEG, oversized and excessive-dimension uploads without consuming the QR', async () => {
+  const employee = await actor('employee');
+  await shift();
+  const qr = await challenge();
+  await rejected(await submit(employee, qr.token, 'check_in', randomUUID(), Buffer.from([255, 216, 255, 217])), 400);
+  const png = await syntheticImage().png().toBuffer();
+  await rejected(await submit(employee, qr.token, 'check_in', randomUUID(), png), 400, attendanceErrors.image);
+  await rejected(await submit(employee, qr.token, 'check_in', randomUUID(), png, 'image/png'), 415);
+  await rejected(await submit(employee, qr.token, 'check_in', randomUUID(), Buffer.alloc(maxEvidenceBytes + 1)), 413);
+  await rejected(await submit(employee, qr.token, 'check_in', randomUUID(), await syntheticImage(2000, 1500).jpeg().toBuffer()), 400);
+  await accepted(await submit(employee, qr.token));
+});
+
+it('serves a metadata-stripped JPEG to the owner and conceals evidence from other employees and roles', async () => {
+  const employee = await actor('employee');
+  const other = await actor('employee');
+  await shift();
+  const item = await accepted(await submit(employee, (await challenge()).token));
+  const path = '/attendance/evidence/' + item.evidenceId;
+  const response = await get(path, employee);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('image/jpeg');
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).exif).toBeUndefined();
+  await rejected(await get(path, other), 404);
+  await rejected(await get(path, admin), 403);
+  await rejected(await get(path), 401);
+  expect(attendanceHistorySchema.parse(await (await get('/attendance/history', other)).json()).items).toEqual([]);
+  await rejected(await get('/attendance/history?employeeId=' + employee.employeeId, other), 400);
+});
+
+it('rolls attendance, evidence metadata, key and QR use back when audit insertion fails', async () => {
+  await shift();
+  const employee = await actor('employee');
+  const qr = await challenge();
+  const key = randomUUID();
+  const table = Prisma.raw('"' + isolated!.schema + '"."audit_events"');
+  const before = await readdir(files!.path);
+  await db.$executeRaw`ALTER TABLE ${table} ADD CONSTRAINT no_check_in_fixture CHECK (action <> 'attendance.check_in') NOT VALID`;
+  try {
+    await rejected(await submit(employee, qr.token, 'check_in', key), 500);
+    expect(await db.attendance.count({ where: { employeeId: employee.employeeId } })).toBe(0);
+    expect(await db.attendanceQrUse.count({ where: { challengeId: BigInt(qr.id) } })).toBe(0);
+    expect(await db.idempotencyKey.count({ where: { requestKey: key } })).toBe(0);
+    expect((await readdir(files!.path)).sort()).toEqual(before.sort());
+  } finally {
+    await db.$executeRaw`ALTER TABLE ${table} DROP CONSTRAINT no_check_in_fixture`;
+  }
+  await accepted(await submit(employee, qr.token, 'check_in', key));
+});
+
+it('removes only old, unreferenced staged or published objects during private storage reconciliation', async () => {
+  const employee = await actor('employee');
+  await shift();
+  const item = await accepted(await submit(employee, (await challenge()).token));
+  const { objectKey } = await db.attendanceEvidence.findUniqueOrThrow({ where: { id: BigInt(item.evidenceId) } });
+  const orphan = 'attendance-' + randomBytes(16).toString('hex') + '.jpg';
+  const staged = 'attendance-' + randomBytes(16).toString('hex') + '.part';
+  const fresh = 'attendance-' + randomBytes(16).toString('hex') + '.part';
+  for (const name of [orphan, staged, fresh]) await writeFile(join(files!.path, name), jpeg);
+  const older = new Date(Date.now() - 2 * 60 * 60_000);
+  for (const name of [objectKey, orphan, staged]) await utimes(join(files!.path, name), older, older);
+  await app!.get(EvidenceStorage).reconcile();
+  const remaining = await readdir(files!.path);
+  expect(remaining).toContain(objectKey);
+  expect(remaining).toContain(fresh);
+  expect(remaining).not.toContain(orphan);
+  expect(remaining).not.toContain(staged);
+});
+
+it('lets administrators configure effective policy dates without overlapping weekday schedules', async () => {
+  const day = businessDay(now);
+  const weekday = dateOnly(day).getUTCDay() || 7;
+  const schedule = { weekday, start: '08:00', end: '16:00', graceMinutes: 7, effectiveFrom: day, effectiveTo: null };
+  const created = await json('/schedules', admin, schedule);
+  expect(created.status).toBe(201);
+  const { id } = await created.json() as { id: string };
+  await rejected(await json('/schedules', admin, schedule), 409);
+  await rejected(await json('/schedules/' + id + '/end', admin, { effectiveTo: day }, 'PATCH'), 204);
+  const policy = await get('/attendance/policy', admin);
+  expect(policy.status).toBe(200);
+  expect(await policy.json()).toMatchObject({ schedules: expect.arrayContaining([{ id, ...schedule, effectiveTo: day }]) });
+});

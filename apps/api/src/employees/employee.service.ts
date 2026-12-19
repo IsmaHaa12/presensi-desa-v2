@@ -1,10 +1,11 @@
-import { ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   employeeErrors, type Employee, type EmployeeCreate, type EmployeeListQuery, type EmployeePage,
   type EmployeeProvision, type EmployeeStatusChange, type EmployeeUpdate,
 } from '@sipdes/contracts';
 import type { AuthenticatedSession } from '../auth/auth.service.js';
 import { PasswordVerifier } from '../auth/password.js';
+import { requireTransactionSession } from '../auth/transaction-session.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 
@@ -124,22 +125,7 @@ export class EmployeeService {
   private async write<T>(actor: AuthenticatedSession, mutate: (tx: Prisma.TransactionClient) => Promise<T>) {
     try {
       return await this.db.$transaction(async (tx) => {
-        const [admin] = await tx.$queryRaw<{ id: bigint }[]>`
-          SELECT id FROM ${this.db.table('users')} WHERE id = ${actor.userId}
-            AND active AND role::text = 'admin' FOR NO KEY UPDATE
-        `;
-        if (!admin) throw new UnauthorizedException('Authentication required.');
-        const [session] = await tx.$queryRaw<{ id: bigint }[]>`
-          SELECT s.id FROM ${this.db.table('auth_sessions')} AS s
-          WHERE s.id = ${actor.sessionId} AND s.user_id = ${actor.userId} AND s.revoked_at IS NULL
-            AND s.mfa_verified_at IS NOT NULL AND s.idle_expires_at > statement_timestamp()
-            AND s.absolute_expires_at > statement_timestamp() AND EXISTS (
-              SELECT 1 FROM ${this.db.table('admin_mfa')} AS factor
-              WHERE factor.user_id = s.user_id AND factor.encrypted_secret IS NOT NULL
-            )
-          FOR NO KEY UPDATE
-        `;
-        if (!session) throw new UnauthorizedException('Authentication required.');
+        await requireTransactionSession(this.db, tx, actor, 'admin');
         return mutate(tx);
       });
     } catch (error) {

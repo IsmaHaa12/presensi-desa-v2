@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 const localServer = {
   host: '127.0.0.1',
@@ -9,7 +10,7 @@ const localServer = {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
     'Cross-Origin-Resource-Policy': 'same-origin',
   },
 };
@@ -31,7 +32,14 @@ export default defineConfig({
       }],
     },
   ],
-  server: { ...localServer, port: 5173 },
+  server: {
+    ...localServer, port: 5173,
+    fs: {
+      allow: ['.', '../../packages/contracts', '../../node_modules'].map((path) =>
+        fileURLToPath(new URL(path, import.meta.url))),
+      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local/**'],
+    },
+  },
   preview: {
     ...localServer,
     port: 4173,

@@ -34,3 +34,4 @@
 /test-results/
 /pnpm-debug.log*
 /apps/api/src/generated/
+/.local/

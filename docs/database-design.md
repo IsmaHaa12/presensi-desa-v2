@@ -12,6 +12,7 @@ Single village, one work shift per business date initially. PostgreSQL timestamp
 | attendance | id, employee_id FK, business_date, check_in_at, check_out_at nullable, status, scheduled_start_at, scheduled_end_at, grace_minutes; unique(employee_id,business_date) |
 | attendance_evidence | id, attendance_id FK, event_type, object_key unique, mime, byte_size, sha256, created_at; unique(attendance_id,event_type) |
 | qr_challenges | id, token_digest unique, purpose, issued_at, expires_at, revoked_at nullable, issuer_user_id FK |
+| attendance_qr_uses | challenge_id and employee_id restrictive FKs and composite primary key |
 | leave_requests | id, employee_id FK, start_date, end_date, category, status, reason, decided_by nullable FK, decided_at nullable |
 | leave_days | id, leave_request_id FK, employee_id FK, business_date; unique(employee_id,business_date); approved days only |
 | audit_events | id, actor_user_id nullable FK, action, target_type, target_id, sanitized metadata JSONB, created_at |
@@ -30,6 +31,14 @@ The API compares the submitted version to the current version and includes it in
 ## Transactions
 All attendance and leave approval operations acquire the employee row lock first, then read relevant day records. Recheck active status, business date, QR purpose/expiry/revocation, schedule and approved leave inside transaction. Check-in inserts attendance and evidence metadata atomically; unique constraint is final duplicate guard. Checkout updates existing record only if checkout is null. Same idempotency key and digest returns prior result; changed digest returns conflict. Retry deadlocks boundedly. Leave approval locks employee then checks attendance and overlapping approved days before inserting leave_days. Corrections use same locking order and audit reason.
 Private image storage is not transactional: validate/re-encode and stage object before DB commit; on failure clean staged object, with periodic orphan reconciliation and grace period. Never expose object keys as public URLs.
+
+## Phase 3 attendance implementation
+
+Attendance reuses the work schedules, holidays, approved leave days, attendance, evidence, QR, and idempotency tables. The additive QR use table prevents a challenge from being reused by the same employee, including across a Jakarta date boundary. Different employees may share one valid challenge. The existing employee and date uniqueness constraint still controls check-in across different challenges.
+
+The service locks the employee, their user and session, then the challenge. It reads the database clock and applies the Asia/Jakarta business date. The QR use, event, evidence metadata, retry key and audit event commit together. Work schedule times and the lateness margin are copied to attendance on check-in. Check-out uses the stored shift and the same business date. A future leave approval transaction must take the same employee lock before checking attendance and creating approved days.
+
+Evidence is normalized and staged before the transaction. Publishing the completed file is the final operation before commit. Rollback releases staged bytes. An ambiguous commit can leave a private published file, so periodic cleanup waits one hour and checks the database before removing it. Successful retries reconstruct the original receipt from the stored event and evidence. [Attendance operations and evidence](attendance.md)
 ## Indexes
 attendance(business_date,status), attendance(employee_id,business_date) unique; leave_requests(employee_id,status,start_date,end_date); qr_challenges(expires_at); audit_events(target_type,target_id,created_at), audit_events(actor_user_id,created_at); idempotency_keys(expires_at). Verify plans with realistic synthetic data.
 ## Required integration tests

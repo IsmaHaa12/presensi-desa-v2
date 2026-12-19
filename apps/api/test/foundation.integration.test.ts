@@ -106,7 +106,7 @@ describe('initial PostgreSQL migration', () => {
       WHERE table_schema = ${schema} ORDER BY table_name
     `;
     expect(tables.map(({ table_name }) => table_name)).toEqual([
-      '_prisma_migrations', 'admin_mfa', 'attendance', 'attendance_evidence', 'audit_events', 'auth_login_limits',
+      '_prisma_migrations', 'admin_mfa', 'attendance', 'attendance_evidence', 'attendance_qr_uses', 'audit_events', 'auth_login_limits',
       'auth_mfa_challenges', 'auth_recovery_codes', 'auth_sessions', 'employees', 'holidays',
       'idempotency_keys', 'leave_days', 'leave_requests', 'qr_challenges', 'settings', 'users', 'work_schedules',
     ]);
