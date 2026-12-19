@@ -39,7 +39,7 @@ export async function createTestDatabase() {
     const cli = join(dirname(require.resolve('prisma/package.json')), 'build/index.js');
     await run(process.execPath, [cli, 'migrate', 'deploy'], {
       cwd: workdir,
-      env: { ...process.env, DATABASE_URL: url.href },
+      env: { ...process.env, DATABASE_URL: url.href, MIGRATION_DATABASE_URL: url.href },
       timeout: 20_000,
       windowsHide: true,
     });

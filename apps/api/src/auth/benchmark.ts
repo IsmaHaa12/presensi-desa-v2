@@ -5,6 +5,7 @@ import { hashPassword, passwordParameters, verifyPassword } from './password.js'
 
 const password = randomBytes(24).toString('base64url');
 const baseline = await hashPassword(password);
+const dummy = await hashPassword(randomBytes(24).toString('base64url'));
 
 async function measure(operation: () => Promise<unknown>) {
   const samples: number[] = [];
@@ -24,4 +25,6 @@ console.log(JSON.stringify({
   samplesPerOperation: 30,
   hashMilliseconds: await measure(() => hashPassword(password)),
   verifyMilliseconds: await measure(() => verifyPassword(password, baseline, baseline)),
+  wrongPasswordMilliseconds: await measure(() => verifyPassword(`${password}!`, baseline, dummy)),
+  unknownAccountMilliseconds: await measure(() => verifyPassword(password, undefined, dummy)),
 }));

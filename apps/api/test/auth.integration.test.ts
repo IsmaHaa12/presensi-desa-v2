@@ -3,11 +3,12 @@ import { Reflector } from '@nestjs/core';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { roleSchema, sessionResponseSchema, type Role } from '@sipdes/contracts';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { generateSync } from 'otplib';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { tokenDigest } from '../src/auth/auth-http.js';
 import { AuthorizationGuard } from '../src/auth/auth.guards.js';
-import { hashPassword, verifyPassword } from '../src/auth/password.js';
+import { hashPassword, PasswordVerifier, verifyPassword } from '../src/auth/password.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { createTestDatabase } from './test-database.js';
 
@@ -27,11 +28,16 @@ beforeAll(async () => {
   vi.stubEnv('DATABASE_URL', isolated.url);
   vi.stubEnv('AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'true');
   vi.stubEnv('AUTH_ORIGIN', browserOrigin);
+  vi.stubEnv('AUTH_MFA_KEY', newTokenForTest());
   app = await createApp(false);
   db = app.get(PrismaService);
   await app.listen(0, '127.0.0.1');
   api = await app.getUrl();
   passwordHash = await hashPassword(password);
+});
+
+beforeEach(async () => {
+  await db.authLoginLimit.deleteMany();
 });
 
 afterAll(async () => {
@@ -82,8 +88,35 @@ async function signIn(username: string, secret = password, jar = new Map<string,
 async function signedIn(role: Role = 'employee') {
   const user = await account(role);
   const { jar, response } = await signIn(user.username);
+  if (role === 'admin') {
+    expect(response.status).toBe(202);
+    return { user, jar, response: (await enrollAdministrator(user.id, jar)).response };
+  }
   expect(response.status).toBe(200);
   return { user, jar, response };
+}
+
+async function mfaPost(path: string, jar: Jar, body: unknown, endpoint = api, webOrigin = browserOrigin) {
+  return request(path, jar, post(body, await csrf(jar, endpoint), webOrigin), endpoint);
+}
+
+async function provisionGrant(userId: bigint) {
+  const grant = newTokenForTest();
+  await db.adminMfa.create({ data: {
+    userId, grantDigest: tokenDigest(grant), grantExpiresAt: new Date(Date.now() + 900_000),
+  } });
+  return grant;
+}
+
+async function enrollAdministrator(userId: bigint, jar: Jar, endpoint = api, webOrigin = browserOrigin) {
+  const enrollment = await mfaPost('mfa/enroll', jar, { grant: await provisionGrant(userId) }, endpoint, webOrigin);
+  expect(enrollment.status).toBe(200);
+  const { secret } = await enrollment.json() as { secret: string };
+  const epoch = Math.floor(Date.now() / 30_000) * 30;
+  const code = generateSync({ secret, epoch });
+  const response = await mfaPost('mfa/verify', jar, { method: 'totp', code }, endpoint, webOrigin);
+  expect(response.status).toBe(200);
+  return { secret, code, epoch, response };
 }
 
 describe('authentication against PostgreSQL', () => {
@@ -328,8 +361,11 @@ describe('authentication against PostgreSQL', () => {
       const response = await request('login', jar, post(
         { username: user.username, password }, await csrf(jar, endpoint), secureOrigin,
       ), endpoint);
-      expect(response.status).toBe(200);
-      const cookie = response.headers.getSetCookie().find((value) => value.startsWith('__Host-sipdes-session='));
+      expect(response.status).toBe(202);
+      expect(response.headers.getSetCookie().some((value) => value.startsWith('__Host-sipdes-session='))).toBe(false);
+      expect(response.headers.getSetCookie().find((value) => value.startsWith('__Host-sipdes-mfa='))).toMatch(/HttpOnly; Secure; SameSite=Strict/i);
+      const verified = await enrollAdministrator(user.id, jar, endpoint, secureOrigin);
+      const cookie = verified.response.headers.getSetCookie().find((value) => value.startsWith('__Host-sipdes-session='));
       expect(cookie).toMatch(/Path=\/.*HttpOnly; Secure; SameSite=Strict/i);
       expect(cookie).not.toMatch(/Domain=/i);
     } finally {
@@ -337,6 +373,151 @@ describe('authentication against PostgreSQL', () => {
       vi.stubEnv('NODE_ENV', 'test');
       vi.stubEnv('AUTH_ORIGIN', browserOrigin);
       vi.stubEnv('AUTH_CSRF_SECRET', undefined);
+    }
+  });
+});
+
+describe('administrator MFA and security controls', () => {
+  it('requires an out-of-band grant, encrypts enrollment, and issues no administrator session before TOTP proof', async () => {
+    const user = await account('admin');
+    const { jar, response } = await signIn(user.username);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ stage: 'enrollment' });
+    expect(jar.has(sessionCookie)).toBe(false);
+    expect((await request('dashboard/admin', jar)).status).toBe(401);
+    expect((await mfaPost('mfa/enroll', jar, { grant: newTokenForTest() })).status).toBe(401);
+    const complete = await enrollAdministrator(user.id, jar);
+    const body = await complete.response.json() as { recoveryCodes: string[] };
+    expect(body.recoveryCodes).toHaveLength(8);
+    const stored = await db.adminMfa.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(stored.encryptedSecret?.startsWith('v1.')).toBe(true);
+    expect(stored.encryptedSecret?.includes(complete.secret)).toBe(false);
+    expect(stored.grantDigest).toBeNull();
+    const used = await db.authMfaChallenge.findFirstOrThrow({ where: { userId: user.id } });
+    expect(used.consumedAt).not.toBeNull();
+    expect(used.encryptedSetup).toBeNull();
+    expect((await request('dashboard/admin', jar)).status).toBe(200);
+  });
+
+  it('rejects a legacy password-only administrator session', async () => {
+    const user = await account('admin');
+    const token = newTokenForTest();
+    await db.authSession.create({ data: {
+      userId: user.id, tokenDigest: tokenDigest(token), idleExpiresAt: new Date(Date.now() + 60_000),
+      absoluteExpiresAt: new Date(Date.now() + 120_000),
+    } });
+    expect((await request('dashboard/admin', new Map([[sessionCookie, token]]))).status).toBe(401);
+  });
+
+  it('rejects a reused TOTP time step on a new password challenge', async () => {
+    const user = await account('admin');
+    const first = await signIn(user.username);
+    const { code } = await enrollAdministrator(user.id, first.jar);
+    const second = await signIn(user.username);
+    expect(await second.response.json()).toEqual({ stage: 'mfa' });
+    expect((await mfaPost('mfa/verify', second.jar, { method: 'totp', code })).status).toBe(401);
+    expect(second.jar.has(sessionCookie)).toBe(false);
+  });
+
+  it('consumes a recovery code only once across concurrent challenges', async () => {
+    const user = await account('admin');
+    const { jar } = await signIn(user.username);
+    const first = await enrollAdministrator(user.id, jar);
+    const { recoveryCodes } = await first.response.json() as { recoveryCodes: string[] };
+    const code = recoveryCodes[0];
+    const [left, right] = await Promise.all([signIn(user.username), signIn(user.username)]);
+    const responses = await Promise.all([left, right].map((login) => mfaPost('mfa/verify', login.jar, { method: 'recovery', code })));
+    expect(responses.map((result) => result.status).sort()).toEqual([200, 401]);
+    expect(await db.authRecoveryCode.count({ where: { userId: user.id, usedAt: { not: null } } })).toBe(1);
+    const records = await db.authRecoveryCode.findMany({ where: { userId: user.id }, select: { codeDigest: true } });
+    expect(records.some(({ codeDigest }) => codeDigest === tokenDigest(code))).toBe(true);
+    expect(records.some(({ codeDigest }) => codeDigest === code)).toBe(false);
+    const audit = await db.auditEvent.findMany({ where: { actorUserId: user.id }, select: { metadata: true, targetId: true } });
+    expect([first.secret, new Map(jar).get(sessionCookie)!, code].some((value) => JSON.stringify(audit).includes(value))).toBe(false);
+  });
+
+  it('accepts a new TOTP time step only once across concurrent challenges', async () => {
+    const user = await account('admin');
+    const first = await signIn(user.username);
+    const { secret, epoch } = await enrollAdministrator(user.id, first.jar);
+    const [left, right] = await Promise.all([signIn(user.username), signIn(user.username)]);
+    const code = generateSync({ secret, epoch: epoch + 30 });
+    const responses = await Promise.all([left, right].map((login) => mfaPost('mfa/verify', login.jar, { method: 'totp', code })));
+    expect(responses.map((result) => result.status).sort()).toEqual([200, 401]);
+  });
+
+  it('rejects an expired password challenge even with a live enrollment grant', async () => {
+    const user = await account('admin');
+    const { jar } = await signIn(user.username);
+    const grant = await provisionGrant(user.id);
+    await db.authMfaChallenge.updateMany({ where: { userId: user.id }, data: { expiresAt: new Date(0) } });
+    expect((await mfaPost('mfa/enroll', jar, { grant })).status).toBe(401);
+    expect(await db.authSession.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('binds a challenge to CSRF and invalidates it when the account becomes disabled', async () => {
+    const user = await account('admin');
+    const { jar } = await signIn(user.username);
+    const grant = await provisionGrant(user.id);
+    expect((await request('mfa/enroll', jar, post({ grant }, 'missing-cookie-proof'))).status).toBe(403);
+    await db.user.update({ where: { id: user.id }, data: { active: false } });
+    await db.user.update({ where: { id: user.id }, data: { active: true } });
+    expect((await mfaPost('mfa/enroll', jar, { grant })).status).toBe(401);
+    expect(await db.authSession.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('throttles combined MFA attempts across different password challenges', async () => {
+    const user = await account('admin');
+    const first = await signIn(user.username);
+    const second = await signIn(user.username);
+    for (let index = 0; index < 5; index++) {
+      expect((await mfaPost('mfa/verify', first.jar, { method: 'totp', code: '000000' })).status).toBe(401);
+    }
+    expect((await mfaPost('mfa/verify', second.jar, { method: 'totp', code: '000000' })).status).toBe(429);
+  });
+
+  it('requires fresh proof to revoke MFA, invalidates codes and sessions, and requires a new grant', async () => {
+    const user = await account('admin');
+    const { jar } = await signIn(user.username);
+    const { response, code } = await enrollAdministrator(user.id, jar);
+    const { recoveryCodes } = await response.json() as { recoveryCodes: string[] };
+    const other = await signedIn('supervisor');
+    expect((await mfaPost('mfa/revoke', other.jar, { password, proof: { method: 'recovery', code: recoveryCodes[0] } })).status).toBe(403);
+    expect((await mfaPost('mfa/revoke', jar, { password, proof: { method: 'totp', code } })).status).toBe(401);
+    const previous = new Map(jar);
+    expect((await mfaPost('mfa/revoke', jar, { password, proof: { method: 'recovery', code: recoveryCodes[0] } })).status).toBe(204);
+    expect((await request('me', previous)).status).toBe(401);
+    expect(await db.authRecoveryCode.count({ where: { userId: user.id, usedAt: null } })).toBe(0);
+    const next = await signIn(user.username);
+    expect(await next.response.json()).toEqual({ stage: 'enrollment' });
+    expect((await mfaPost('mfa/enroll', next.jar, { grant: newTokenForTest() })).status).toBe(401);
+  });
+
+  it('bounds password work across accounts', async () => {
+    const verifier = app!.get(PasswordVerifier);
+    const settled = await Promise.allSettled(Array.from({ length: 9 }, () => verifier.check(password, passwordHash)));
+    expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(8);
+    expect(settled.filter((result) => result.status === 'rejected')).toHaveLength(1);
+  });
+
+  it('bounds JSON requests, sends browser restrictions, and sanitizes unexpected errors', async () => {
+    const jar = new Map<string, string>();
+    const proof = await csrf(jar);
+    const oversized = await request('login', jar, post({ password: 'x'.repeat(9_000) }, proof));
+    expect(oversized.status).toBe(413);
+    expect(oversized.headers.get('cache-control')).toBe('no-store');
+    expect(oversized.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(oversized.headers.get('x-frame-options')).toBe('DENY');
+    expect(oversized.headers.get('access-control-allow-origin')).toBeNull();
+    const sensitive = newTokenForTest();
+    const broken = vi.spyOn(db.user, 'findUnique').mockRejectedValueOnce(new Error(sensitive));
+    try {
+      const failed = await request('login', jar, post({ username: 'synthetic-error', password }, proof));
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get('cache-control')).toBe('no-store');
+      expect((await failed.text()).includes(sensitive)).toBe(false);
+    } finally {
+      broken.mockRestore();
     }
   });
 });

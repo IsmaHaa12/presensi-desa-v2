@@ -54,6 +54,9 @@ model User {
   settingsUpdated Setting[]
   idempotencyKeys IdempotencyKey[]
   authSessions    AuthSession[]
+  adminMfa        AdminMfa?
+  mfaChallenges   AuthMfaChallenge[]
+  recoveryCodes   AuthRecoveryCode[]
 
   @@map("users")
 }
@@ -66,12 +69,49 @@ model AuthSession {
   idleExpiresAt     DateTime  @map("idle_expires_at") @db.Timestamptz(6)
   absoluteExpiresAt DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
   revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  mfaVerifiedAt     DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
   user              User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([userId, revokedAt])
   @@index([idleExpiresAt])
   @@index([revokedAt])
   @@map("auth_sessions")
+}
+
+model AdminMfa {
+  userId              BigInt    @id @map("user_id")
+  encryptedSecret     String?   @map("encrypted_secret")
+  lastUsedStep        BigInt?   @map("last_used_step")
+  grantDigest         String?   @map("grant_digest")
+  grantExpiresAt      DateTime? @map("grant_expires_at") @db.Timestamptz(6)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("admin_mfa")
+}
+
+model AuthMfaChallenge {
+  tokenDigest       String    @id @map("token_digest")
+  userId            BigInt    @map("user_id")
+  predecessor      String?
+  encryptedSetup    String?   @map("encrypted_setup")
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt        DateTime? @map("consumed_at") @db.Timestamptz(6)
+  attempts          Int       @default(0)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_mfa_challenges")
+}
+
+model AuthRecoveryCode {
+  userId      BigInt    @map("user_id")
+  codeDigest  String    @map("code_digest")
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, codeDigest])
+  @@map("auth_recovery_codes")
 }
 
 model AuthLoginLimit {

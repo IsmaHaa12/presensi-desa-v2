@@ -13,3 +13,17 @@ Trust boundaries: untrusted browser, authenticated application, database, privat
 | Data leakage | No production data in Git, logs or fixtures; retention policy and encrypted backups |
 | GPS spoofing | Optional signal only; never claim proof of physical presence |
 Release gate: no unresolved critical/high findings; test restore, permissions, camera workflow and stakeholder acceptance. Legacy exposed secrets must not be reused. Confirm privacy and retention requirements with village before collection.
+
+## Phase 1.7 authentication boundary
+
+The current review covers the isolated synthetic-data topology. Its additional assets are TOTP enrollment grants and seeds, one-time recovery codes, pending challenges, opaque sessions, the MFA encryption key, and authentication audit records. The browser, HTTPS edge, NestJS process, database runtime role, migration owner, and deployment secret provider have distinct trust responsibilities. [Security baseline and verification](security-baseline.md)
+
+| Threat | Current control | Residual risk or deployment review |
+| --- | --- | --- |
+| Stolen administrator password or attempted MFA bypass | Pending challenge is separate from a session. Enrollment also requires an operator-provisioned grant. Administration requires an MFA-verified session. | TOTP and recovery codes can be phished. Establish the production recovery and operator identity workflow. |
+| TOTP or recovery replay, including parallel requests | Account locking, a monotonically advancing TOTP step, and transactional single-use recovery codes and challenges. | A stolen unused recovery code still has value with a valid password. Store codes securely and review custody. |
+| Account discovery and password verification saturation | Shared errors, same-cost dummy verification, HMAC-keyed buckets, bounded JSON bodies and at most eight admitted password checks per process. | Database lookup paths and scheduling differ. A peer budget shared by a proxy can affect availability. Validate the real ingress and capacity. |
+| Session theft, fixation, or forged state change | Digest-only opaque sessions, rotation, idle and absolute timeouts, account-change revocation, HttpOnly Strict cookies, and Origin- and cookie-bound signed CSRF proof. | Treat co-resident loopback tools as trusted. Confirm HTTPS termination, cookie flags through the real proxy, and safe secret delivery before deployment. |
+| Script injection, clickjacking, cached identity data, and disclosure through errors | Restrictive built-page CSP, frame denial, no-store API responses, production HSTS on the API, and bounded error messages. | Complete the edge header review and content validation for each future data-bearing feature. |
+| Audit alteration or abuse of database privileges | The separate runtime grant set appends audit rows and denies audit alteration, credential writes, and DDL. Audit entries use controlled actions and internal identifiers. | Owners and infrastructure operators remain privileged. Decide immutable export, access review, retention, and deletion with stakeholders. |
+| Backup or key compromise and container supply-chain problems | TOTP seeds are encrypted with AES-256-GCM and recovery values are stored as digests. Existing rollback backups and CRI mitigations remain in place. | Protect database backups and the MFA key in separate controls. Establish rotation, restore, release scanning, and remediation processes. |

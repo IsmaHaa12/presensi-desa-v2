@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Role, SessionResponse } from '@sipdes/contracts';
+import type { MfaStage, Role, SessionResponse } from '@sipdes/contracts';
 import { AuthRequestError, checkDashboard, getSession, login, logout } from './auth-api';
+import { MfaRevocation, MfaVerification } from './mfa';
 import './styles.css';
 
 const roleLabels: Record<Role, string> = {
@@ -12,7 +13,8 @@ const expiredMessage = 'Sesi berakhir. Silakan masuk kembali.';
 type View =
   | { kind: 'loading' }
   | { kind: 'guest'; message?: string }
-  | { kind: 'signed-in'; session: SessionResponse };
+  | { kind: 'mfa'; stage: MfaStage }
+  | { kind: 'signed-in'; session: SessionResponse; recoveryCodes?: string[] };
 
 function App() {
   const [view, setView] = useState<View>({ kind: 'loading' });
@@ -26,12 +28,15 @@ function App() {
     const requested = ++revision.current;
     try {
       const session = await getSession();
-      if (requested === revision.current) setView({ kind: 'signed-in', session });
+      if (requested === revision.current) setView((previous) => previous.kind === 'mfa' ? previous : ({
+        kind: 'signed-in', session, recoveryCodes: previous.kind === 'signed-in' && previous.session.user.id === session.user.id
+          ? previous.recoveryCodes : undefined,
+      }));
     } catch (error) {
       if (requested !== revision.current) return;
       const anonymous = error instanceof AuthRequestError && error.status === 401;
       setView((previous) => {
-        if (anonymous && previous.kind === 'guest') return previous;
+        if (previous.kind === 'mfa' || (anonymous && previous.kind === 'guest')) return previous;
         return { kind: 'guest', message: anonymous
           ? (previous.kind === 'signed-in' || (!fromReturn && window.location.pathname.startsWith('/dashboard'))
             ? expiredMessage : undefined)
@@ -91,7 +96,7 @@ function App() {
       const signedIn = await login({
         username: String(fields.get('username') ?? ''), password: String(fields.get('password') ?? ''),
       });
-      setView({ kind: 'signed-in', session: signedIn });
+      setView('stage' in signedIn ? { kind: 'mfa', stage: signedIn.stage } : { kind: 'signed-in', session: signedIn });
     } catch (error) {
       const status = error instanceof AuthRequestError ? error.status : 0;
       setMessage(status === 401 ? 'Nama pengguna atau kata sandi salah.'
@@ -131,13 +136,28 @@ function App() {
   }, []);
 
   if (session) {
-    return <Dashboard session={session} pending={pending} error={message} onLogout={signOut} onExpired={expireSession} />;
+    const recoveryCodes = view.kind === 'signed-in' ? view.recoveryCodes : undefined;
+    return <Dashboard session={session} pending={pending} error={message} onLogout={signOut}
+      onExpired={expireSession} recoveryCodes={recoveryCodes}
+      onDismissCodes={() => setView((previous) => previous.kind === 'signed-in' ? { ...previous, recoveryCodes: undefined } : previous)}
+      onMfaRevoked={() => {
+        revision.current++;
+        setView({ kind: 'guest', message: 'MFA telah dicabut. Siapkan aktivasi baru sebelum masuk.' });
+      }} />;
   }
 
   return (
     <main className="login-layout">
       <section className="login-card" aria-labelledby="login-title">
         <div className="brand">SIPDES</div>
+        {view.kind === 'mfa' ? (
+          <MfaVerification stage={view.stage}
+            onComplete={(verified, recoveryCodes) => {
+              revision.current++;
+              setView({ kind: 'signed-in', session: verified, recoveryCodes });
+            }}
+            onCancel={() => { revision.current++; setView({ kind: 'guest' }); }} />
+        ) : <>
         <h1 id="login-title">Masuk ke SIPDES</h1>
         {view.kind === 'loading' ? <p role="status">Memeriksa sesi…</p> : (
           <>
@@ -151,18 +171,21 @@ function App() {
               <button type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
             </form>
           </>
-        )}
+        )}</>}
       </section>
     </main>
   );
 }
 
-function Dashboard({ session, pending, error, onLogout, onExpired }: {
+function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes, onDismissCodes, onMfaRevoked }: {
   session: SessionResponse;
   pending: boolean;
   error: string;
   onLogout: () => void;
   onExpired: () => void;
+  recoveryCodes?: string[];
+  onDismissCodes: () => void;
+  onMfaRevoked: () => void;
 }) {
   const [access, setAccess] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const { id, role, username } = session.user;
@@ -192,6 +215,13 @@ function Dashboard({ session, pending, error, onLogout, onExpired }: {
           <section className="dashboard-card" aria-labelledby="dashboard-title">
             <h1 id="dashboard-title">Dasbor {roleLabels[role]}</h1>
             <p>Anda masuk sebagai <strong>{username}</strong>.</p>
+            {recoveryCodes && <section aria-label="Kode pemulihan MFA">
+              <h2>Kode pemulihan MFA</h2>
+              <p>Simpan kode ini secara aman. Setiap kode hanya dapat digunakan sekali.</p>
+              <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
+              <button type="button" onClick={onDismissCodes}>Tutup kode</button>
+            </section>}
+            {role === 'admin' && <MfaRevocation onRevoked={onMfaRevoked} />}
           </section>
         )}
       </main>

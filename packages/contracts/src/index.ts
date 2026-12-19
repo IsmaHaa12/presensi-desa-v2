@@ -27,7 +27,22 @@ export const sessionResponseSchema = z.strictObject({
   expiresAt: z.iso.datetime(),
 });
 export const dashboardResponseSchema = z.strictObject({ role: roleSchema });
+export const mfaPendingSchema = z.strictObject({ stage: z.enum(['mfa', 'enrollment']) });
+export const loginResponseSchema = z.union([sessionResponseSchema, mfaPendingSchema]);
+export const mfaEnrollmentRequestSchema = z.strictObject({ grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const mfaEnrollmentResponseSchema = z.strictObject({ secret: z.string().regex(/^[A-Z2-7]+$/) });
+export const mfaProofSchema = z.discriminatedUnion('method', [
+  z.strictObject({ method: z.literal('totp'), code: z.string().regex(/^\d{6}$/) }),
+  z.strictObject({ method: z.literal('recovery'), code: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }),
+]);
+export const mfaResponseSchema = z.strictObject({
+  session: sessionResponseSchema,
+  recoveryCodes: z.array(z.string().regex(/^[A-Za-z0-9_-]{22}$/)).length(8).optional(),
+});
+export const mfaRevocationSchema = z.strictObject({ password: z.string().min(1).max(256), proof: mfaProofSchema });
 
 export type Role = z.infer<typeof roleSchema>;
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
+export type MfaProof = z.infer<typeof mfaProofSchema>;
+export type MfaStage = z.infer<typeof mfaPendingSchema>['stage'];

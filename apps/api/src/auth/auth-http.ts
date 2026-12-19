@@ -28,6 +28,7 @@ export class AuthHttp {
   private readonly secret: Buffer;
   private readonly sessionCookie = this.secure ? '__Host-sipdes-session' : 'sipdes_local_session';
   private readonly csrfCookie = this.secure ? '__Host-sipdes-csrf' : 'sipdes_local_csrf';
+  private readonly pendingCookie = this.secure ? '__Host-sipdes-mfa' : 'sipdes_local_mfa';
 
   constructor() {
     this.origin = process.env.AUTH_ORIGIN ?? (this.secure ? '' : 'http://127.0.0.1:5173');
@@ -44,17 +45,32 @@ export class AuthHttp {
   }
 
   sessionDigest(request: Request) {
-    const token = cookieValue(request, this.sessionCookie);
+    return this.digest(request, this.sessionCookie);
+  }
+
+  pendingDigest(request: Request) {
+    return this.digest(request, this.pendingCookie);
+  }
+
+  private digest(request: Request, cookie: string) {
+    const token = cookieValue(request, cookie);
     return this.enabled && token && tokenPattern.test(token) ? tokenDigest(token) : undefined;
+  }
+
+  setPending(response: Response, token: string, lifetimeMs: number) {
+    response.cookie(this.pendingCookie, token, { ...this.options(), maxAge: lifetimeMs });
+    response.clearCookie(this.csrfCookie, this.options());
   }
 
   setSession(response: Response, token: string, lifetimeMs: number) {
     response.cookie(this.sessionCookie, token, { ...this.options(), maxAge: lifetimeMs });
+    response.clearCookie(this.pendingCookie, this.options());
     response.clearCookie(this.csrfCookie, this.options());
   }
 
   clearSession(response: Response) {
     response.clearCookie(this.sessionCookie, this.options());
+    response.clearCookie(this.pendingCookie, this.options());
     response.clearCookie(this.csrfCookie, this.options());
   }
 
@@ -65,7 +81,7 @@ export class AuthHttp {
       throw new ForbiddenException('Invalid request origin.');
     }
     const payload = `${Date.now() + csrfLifetimeMs}.${newToken()}`;
-    const csrfToken = `${payload}.${this.sign(payload, this.sessionDigest(request))}`;
+    const csrfToken = `${payload}.${this.sign(payload, request)}`;
     response.cookie(this.csrfCookie, csrfToken, { ...this.options(), maxAge: csrfLifetimeMs });
     return { csrfToken };
   }
@@ -78,18 +94,20 @@ export class AuthHttp {
       throw new ForbiddenException('Invalid CSRF token.');
     }
     const [expiresAt, nonce, signature] = token.split('.');
-    const expected = this.sign(`${expiresAt}.${nonce}`, this.sessionDigest(request));
+    const expected = this.sign(`${expiresAt}.${nonce}`, request);
     if (Number(expiresAt) <= Date.now() || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
       throw new ForbiddenException('Invalid CSRF token.');
     }
   }
 
-  rateKey(scope: 'account' | 'peer', value: string) {
+  rateKey(scope: 'account' | 'peer' | 'mfa', value: string) {
     return createHmac('sha256', this.secret).update(`login:${scope}:${value}`).digest('hex');
   }
 
-  private sign(payload: string, session?: string) {
-    return createHmac('sha256', this.secret).update(`csrf:${session ?? 'anonymous'}:${payload}`).digest('base64url');
+  private sign(payload: string, request: Request) {
+    const session = this.sessionDigest(request) ?? 'anonymous';
+    const pending = this.pendingDigest(request) ?? 'none';
+    return createHmac('sha256', this.secret).update(`csrf:${session}:${pending}:${payload}`).digest('base64url');
   }
 
   private requireEnabled() {

@@ -2,6 +2,8 @@
 
 SIPDES uses a NestJS authentication module in the existing modular monolith. PostgreSQL stores session and login-limit state. React and NestJS share Zod contracts. The browser calls the API on the same origin, through Vite's proxy during local development.
 
+Administrator authentication now also requires the MFA flow described in the [Phase 1.7 security baseline](security-baseline.md). The verification results below record Phase 1.6.
+
 ## Local development
 
 Use synthetic users and the loopback Compose database. After `pnpm.cmd db:deploy` and `pnpm.cmd build`, create accounts explicitly with the bootstrap command. Supply a unique synthetic password of 16–256 characters through its hidden terminal prompt.
@@ -22,7 +24,7 @@ For a future deployment, run the API with `NODE_ENV=production`, set the exact H
 
 1. The browser requests `GET /api/auth/csrf`. The server returns a signed ten-minute challenge to browser memory and sets the matching HttpOnly cookie. The signature binds the challenge to the session digest when a session cookie is present. Anonymous login uses an anonymous challenge.
 2. The browser posts credentials to `POST /api/auth/login` with the challenge header. All state-changing API handlers must pass the exact Origin and signed challenge checks. Login limits run before password verification. Invalid passwords, unknown usernames, and disabled accounts receive the same 401 response.
-3. Successful login issues a fresh 32-byte random opaque token in the session cookie and retires any existing session presented by that browser. PostgreSQL stores the SHA-256 digest of the random token. The existing browser challenge is cleared after login and refreshed before the next state change. [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+3. Successful login issues a fresh 32-byte random opaque token in the session cookie and retires any existing session presented by that browser. Administrator password verification first issues a short-lived MFA challenge. It creates an authenticated session only after the additional factor succeeds. PostgreSQL stores the SHA-256 digest of each random token. The browser obtains a new CSRF proof after each cookie transition. [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 4. Protected calls validate the current account and session against PostgreSQL. Activity extends the idle deadline by up to 30 minutes, capped at eight hours after login. The session cookie is HttpOnly and SameSite Strict, with Secure and the `__Host-` prefix in production. `GET /api/auth/me` returns the session-derived user and expiration. React keeps this information in memory and revalidates when the page returns to the foreground.
 5. `POST /api/auth/logout` revokes the authenticated session and clears both cookies. An account state change to its active flag, role, or password hash revokes its sessions in the same database transaction. React returns to the login page on expiration or an unauthorized session response. All API responses use `Cache-Control: no-store`, including errors.
 
@@ -37,9 +39,10 @@ Passwords use Argon2id v19 with 19,456 KiB memory, two passes, one lane, 16-byte
 | Read administrator placeholder | Yes | Denied | Denied |
 | Read supervisor placeholder | Denied | Yes | Denied |
 | Read employee placeholder | Denied | Denied | Yes |
+| Revoke own MFA after password and fresh factor verification | Own | Denied | Denied |
 | Change roles, manage other accounts, or access other users' records | Denied | Denied | Denied |
 
-Global authentication and permission guards protect routes by default. A handler must explicitly declare a permission or be marked public. The public handlers are liveness, readiness, the CSRF challenge, and login. Server-side roles and user IDs come from the validated session and current account. Login rejects extra credential fields. Current-user and logout operations derive their target from the session. Role-specific panels require permission on the corresponding API endpoint as well as the frontend. Supervisor approval authority still requires stakeholder confirmation before any business permissions are assigned. [NestJS guards](https://docs.nestjs.com/guards)
+Global authentication and permission guards protect routes by default. A handler must explicitly declare a permission or bypass the full session guard for a narrow purpose. The MFA enrollment and verification handlers require a valid pending challenge and CSRF proof. Server-side roles and user IDs come from the validated session and current account. Login rejects extra credential fields. Current-user and logout operations derive their target from the session. Role-specific panels require permission on the corresponding API endpoint as well as the frontend. Supervisor approval authority still requires stakeholder confirmation before any business permissions are assigned. [NestJS guards](https://docs.nestjs.com/guards)
 
 ## Transactions and maintenance
 

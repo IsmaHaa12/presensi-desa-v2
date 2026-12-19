@@ -1,6 +1,7 @@
 import {
-  csrfResponseSchema, dashboardResponseSchema, loginRequestSchema, sessionResponseSchema,
-  type LoginRequest, type Role,
+  csrfResponseSchema, dashboardResponseSchema, loginRequestSchema, loginResponseSchema,
+  mfaEnrollmentRequestSchema, mfaEnrollmentResponseSchema, mfaProofSchema, mfaResponseSchema,
+  mfaRevocationSchema, sessionResponseSchema, type LoginRequest, type MfaProof, type Role,
 } from '@sipdes/contracts';
 
 export class AuthRequestError extends Error {
@@ -26,12 +27,26 @@ export async function getSession() {
 }
 
 export async function login(input: LoginRequest) {
-  const body = JSON.stringify(loginRequestSchema.parse(input));
-  const response = await request('login', {
-    method: 'POST', body,
+  return loginResponseSchema.parse(await (await post('login', loginRequestSchema.parse(input))).json());
+}
+
+async function post(path: string, body: unknown) {
+  return request(path, {
+    method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': await csrfToken() },
   });
-  return sessionResponseSchema.parse(await response.json());
+}
+
+export async function beginMfaEnrollment(grant: string) {
+  return mfaEnrollmentResponseSchema.parse(await (await post('mfa/enroll', mfaEnrollmentRequestSchema.parse({ grant }))).json());
+}
+
+export async function verifyMfa(proof: MfaProof) {
+  return mfaResponseSchema.parse(await (await post('mfa/verify', mfaProofSchema.parse(proof))).json());
+}
+
+export async function revokeMfa(password: string, proof: MfaProof) {
+  await post('mfa/revoke', mfaRevocationSchema.parse({ password, proof }));
 }
 
 export async function logout() {

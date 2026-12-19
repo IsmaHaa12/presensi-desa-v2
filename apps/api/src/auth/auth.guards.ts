@@ -6,6 +6,7 @@ import { Reflector } from '@nestjs/core';
 import type { Role } from '@sipdes/contracts';
 import type { Request } from 'express';
 import { PrismaService } from '../database/prisma.service.js';
+import { authAudit } from './auth-audit.js';
 import { AuthHttp } from './auth-http.js';
 import { AuthService, type AuthenticatedSession } from './auth.service.js';
 
@@ -13,9 +14,9 @@ const publicRoute = Symbol('publicRoute');
 const permissionKey = Symbol('permission');
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-type Permission = 'session:own' | 'dashboard:admin' | 'dashboard:supervisor' | 'dashboard:employee';
+type Permission = 'session:own' | 'mfa:own' | 'dashboard:admin' | 'dashboard:supervisor' | 'dashboard:employee';
 const permissions: Record<Role, readonly Permission[]> = {
-  admin: ['session:own', 'dashboard:admin'],
+  admin: ['session:own', 'mfa:own', 'dashboard:admin'],
   supervisor: ['session:own', 'dashboard:supervisor'],
   employee: ['session:own', 'dashboard:employee'],
 };
@@ -66,10 +67,10 @@ export class AuthorizationGuard implements CanActivate {
     const permission = this.reflector.get<Permission>(permissionKey, handler);
     if (permission && permissions[session.role]?.includes(permission)) return true;
 
-    await this.db.auditEvent.create({ data: {
+    await authAudit(this.db, {
       actorUserId: session.userId, action: 'auth.authorization_denied',
       targetType: 'permission', targetId: permission ?? 'unassigned',
-    } });
+    });
     throw new ForbiddenException('Access denied.');
   }
 }

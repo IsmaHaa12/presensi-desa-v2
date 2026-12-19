@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { generateSync } from 'otplib';
 import { preview, type PreviewServer } from 'vite';
 import { hashPassword } from '../src/auth/password.js';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
@@ -17,6 +18,7 @@ let app: NestExpressApplication | undefined;
 let db: PrismaClient | undefined;
 let origin: string;
 let admin: string;
+const adminGrant = randomBytes(32).toString('base64url');
 let employee: { id: bigint; username: string };
 
 async function localPort() {
@@ -47,6 +49,13 @@ test.beforeAll(async () => {
   process.env.NODE_ENV = 'test';
   process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true';
   process.env.AUTH_ORIGIN = origin;
+  process.env.AUTH_MFA_KEY = randomBytes(32).toString('base64url');
+  const bootstrap = fileURLToPath(new URL('../dist/auth/bootstrap.js', import.meta.url));
+  const grant = spawnSync(process.execPath, [bootstrap, '--confirm-local-synthetic', 'mfa-grant', admin], {
+    input: `${adminGrant}\n`, encoding: 'utf8', timeout: 8_000, windowsHide: true,
+  });
+  expect(grant.status).toBe(0);
+  expect((grant.stdout + grant.stderr).includes(adminGrant)).toBe(false);
   const compiledApi = new URL('../dist/app.js', import.meta.url).href;
   const { createApp } = await import(compiledApi) as typeof import('../src/app.js');
   app = await createApp(false);
@@ -85,7 +94,17 @@ async function signIn(page: Page, username: string, secret = password) {
 test('administrator logs in, reloads, and logs out through the same-origin browser app', async ({ page }) => {
   await page.goto(origin);
   await signIn(page, admin);
+  await expect(page.getByRole('heading', { name: 'Aktifkan MFA' })).toBeVisible();
+  expect((await page.request.get(`${origin}/api/auth/dashboard/admin`)).status()).toBe(401);
+  await page.getByLabel('Kode aktivasi MFA').fill(adminGrant);
+  await page.getByRole('button', { name: 'Siapkan MFA' }).click();
+  const enrollmentKey = await page.locator('code.secret').textContent();
+  expect(typeof enrollmentKey === 'string' && enrollmentKey.length > 0).toBe(true);
+  await page.getByLabel('Kode autentikator').fill(generateSync({ secret: enrollmentKey! }));
+  await page.getByRole('button', { name: 'Verifikasi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Kode pemulihan MFA' }).getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Tutup kode' }).click();
   await expect(page).toHaveURL(/\/dashboard\/admin$/);
   const cookies = await page.context().cookies();
   expect(cookies.some(({ name, httpOnly, sameSite }) => name === 'sipdes_local_session' && httpOnly && sameSite === 'Strict')).toBe(true);

@@ -1,4 +1,6 @@
 import { Algorithm, Version, hash, verify } from '@node-rs/argon2';
+import { randomBytes } from 'node:crypto';
+import { HttpException, HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
 
 export const passwordParameters = {
   algorithm: Algorithm.Argon2id,
@@ -25,4 +27,24 @@ export async function verifyPassword(password: string, stored: string | undefine
   }
   await verify(fallback, password);
   return false;
+}
+
+@Injectable()
+export class PasswordVerifier implements OnModuleInit {
+  private fallbackHash!: string;
+  private pending = 0;
+
+  async onModuleInit() {
+    this.fallbackHash = await hashPassword(randomBytes(32).toString('base64url'));
+  }
+
+  async check(password: string, hash: string | undefined) {
+    if (this.pending >= 8) throw new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+    this.pending++;
+    try {
+      return await verifyPassword(password, hash, this.fallbackHash);
+    } finally {
+      this.pending--;
+    }
+  }
 }

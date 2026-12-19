@@ -9,6 +9,8 @@ The [Phase 1.5.2 runtime remediation report](docs/runtime-remediation.md) record
 
 The [Phase 1.6 authentication guide](docs/authentication.md) explains the local HTTP opt-in, synthetic account bootstrap, and permission matrix. Authentication on a loopback HTTP origin requires the explicit opt-in in the API process.
 
+The [Phase 1.7 security baseline](docs/security-baseline.md) covers administrator MFA activation, recovery, database roles, and verification.
+
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
 
@@ -24,6 +26,7 @@ The [Phase 1.6 authentication guide](docs/authentication.md) explains the local 
    ```powershell
    $env:AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true'
    $env:AUTH_ORIGIN = 'http://127.0.0.1:5173'
+   # Set AUTH_MFA_KEY in this terminal before using administrator MFA.
    pnpm.cmd --filter @sipdes/api dev
    ```
 

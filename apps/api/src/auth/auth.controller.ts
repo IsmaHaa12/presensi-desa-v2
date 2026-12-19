@@ -2,7 +2,7 @@ import {
   BadRequestException, Body, Controller, Get, HttpCode, HttpException, HttpStatus,
   Inject, Post, Req, Res,
 } from '@nestjs/common';
-import { loginRequestSchema } from '@sipdes/contracts';
+import { loginRequestSchema, mfaEnrollmentRequestSchema, mfaProofSchema, mfaRevocationSchema } from '@sipdes/contracts';
 import type { Request, Response } from 'express';
 import { AuthHttp } from './auth-http.js';
 import { Public, RequirePermission, currentSession, type AuthenticatedRequest } from './auth.guards.js';
@@ -38,8 +38,51 @@ export class AuthController {
       response.setHeader('Retry-After', '60');
       throw new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS);
     }
+    if ('stage' in login) {
+      this.http.setPending(response, login.token, login.lifetimeMs);
+      response.status(HttpStatus.ACCEPTED);
+      return { stage: login.stage };
+    }
     this.http.setSession(response, login.token, login.lifetimeMs);
     return sessionResponse(login.authenticated);
+  }
+
+  @Public()
+  @Post('mfa/enroll')
+  @HttpCode(200)
+  enroll(@Body() body: unknown, @Req() request: Request) {
+    const input = mfaEnrollmentRequestSchema.safeParse(body);
+    if (!input.success) throw new BadRequestException('Invalid verification request.');
+    return this.auth.startEnrollment(this.http.pendingDigest(request), input.data.grant);
+  }
+
+  @Public()
+  @Post('mfa/verify')
+  @HttpCode(200)
+  async verify(
+    @Body() body: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const proof = mfaProofSchema.safeParse(body);
+    if (!proof.success) throw new BadRequestException('Invalid verification request.');
+    const completed = await this.auth.completeMfa(this.http.pendingDigest(request), proof.data);
+    this.http.setSession(response, completed.token, completed.lifetimeMs);
+    return { session: sessionResponse(completed.authenticated), recoveryCodes: completed.recoveryCodes };
+  }
+
+  @RequirePermission('mfa:own')
+  @Post('mfa/revoke')
+  @HttpCode(204)
+  async revoke(
+    @Body() body: unknown,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const input = mfaRevocationSchema.safeParse(body);
+    if (!input.success) throw new BadRequestException('Invalid verification request.');
+    await this.auth.revokeMfa(currentSession(request), input.data.password, input.data.proof);
+    this.http.clearSession(response);
   }
 
   @RequirePermission('session:own')
