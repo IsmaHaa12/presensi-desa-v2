@@ -11,7 +11,7 @@ The [Phase 1.6 authentication guide](docs/authentication.md) explains the local 
 
 The [Phase 1.7 security baseline](docs/security-baseline.md) covers administrator MFA activation, recovery, database roles, and verification.
 
-The [foundation gate guide](docs/ci.md) describes automated verification, security evidence, and the disposable database restore test.
+The [foundation gate guide](docs/ci.md) describes automated verification, security evidence, and the disposable database restore test. The [Phase 1.8 verification report](docs/foundation-verification.md) records the results and review decision.
 
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
