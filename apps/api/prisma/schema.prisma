@@ -1,0 +1,281 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  admin
+  employee
+  supervisor
+
+  @@map("user_role")
+}
+
+enum AttendanceStatus {
+  present
+  late
+
+  @@map("attendance_status")
+}
+
+enum AttendanceEvent {
+  check_in
+  check_out
+
+  @@map("attendance_event")
+}
+
+enum LeaveStatus {
+  pending
+  approved
+  rejected
+
+  @@map("leave_status")
+}
+
+model User {
+  id              BigInt           @id @default(autoincrement())
+  username        String           @unique
+  passwordHash    String           @map("password_hash")
+  role            UserRole
+  active          Boolean          @default(true)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee        Employee?
+  qrChallenges    QrChallenge[]
+  leaveDecisions  LeaveRequest[]
+  auditEvents     AuditEvent[]
+  settingsUpdated Setting[]
+  idempotencyKeys IdempotencyKey[]
+  authSessions    AuthSession[]
+  adminMfa        AdminMfa?
+  mfaChallenges   AuthMfaChallenge[]
+  recoveryCodes   AuthRecoveryCode[]
+
+  @@map("users")
+}
+
+model AuthSession {
+  id                BigInt    @id @default(autoincrement())
+  userId            BigInt    @map("user_id")
+  tokenDigest       String    @unique @map("token_digest")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  idleExpiresAt     DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  mfaVerifiedAt     DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([idleExpiresAt])
+  @@index([revokedAt])
+  @@map("auth_sessions")
+}
+
+model AdminMfa {
+  userId              BigInt    @id @map("user_id")
+  encryptedSecret     String?   @map("encrypted_secret")
+  lastUsedStep        BigInt?   @map("last_used_step")
+  grantDigest         String?   @map("grant_digest")
+  grantExpiresAt      DateTime? @map("grant_expires_at") @db.Timestamptz(6)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("admin_mfa")
+}
+
+model AuthMfaChallenge {
+  tokenDigest       String    @id @map("token_digest")
+  userId            BigInt    @map("user_id")
+  predecessor      String?
+  encryptedSetup    String?   @map("encrypted_setup")
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt        DateTime? @map("consumed_at") @db.Timestamptz(6)
+  attempts          Int       @default(0)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_mfa_challenges")
+}
+
+model AuthRecoveryCode {
+  userId      BigInt    @map("user_id")
+  codeDigest  String    @map("code_digest")
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, codeDigest])
+  @@map("auth_recovery_codes")
+}
+
+model AuthLoginLimit {
+  keyDigest String   @id @map("key_digest")
+  attempts  Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("auth_login_limits")
+}
+
+model Employee {
+  id            BigInt         @id @default(autoincrement())
+  userId        BigInt         @unique @map("user_id")
+  name          String
+  position      String
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  attendance    Attendance[]
+  leaveRequests LeaveRequest[]
+  leaveDays     LeaveDay[]
+
+  @@map("employees")
+}
+
+model WorkSchedule {
+  id            BigInt    @id @default(autoincrement())
+  weekday       Int       @db.SmallInt
+  startTime     DateTime  @map("start_time") @db.Time(6)
+  endTime       DateTime  @map("end_time") @db.Time(6)
+  graceMinutes  Int       @map("grace_minutes")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  @@map("work_schedules")
+}
+
+model Holiday {
+  id           BigInt   @id @default(autoincrement())
+  businessDate DateTime @unique @map("business_date") @db.Date
+  label        String
+
+  @@map("holidays")
+}
+
+model Attendance {
+  id               BigInt               @id @default(autoincrement())
+  employeeId       BigInt               @map("employee_id")
+  businessDate     DateTime             @map("business_date") @db.Date
+  checkInAt        DateTime             @map("check_in_at") @db.Timestamptz(6)
+  checkOutAt       DateTime?            @map("check_out_at") @db.Timestamptz(6)
+  status           AttendanceStatus
+  scheduledStartAt DateTime             @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt   DateTime             @map("scheduled_end_at") @db.Timestamptz(6)
+  graceMinutes     Int                  @map("grace_minutes")
+  employee         Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  evidence         AttendanceEvidence[]
+
+  @@unique([employeeId, businessDate])
+  @@index([businessDate, status])
+  @@map("attendance")
+}
+
+model AttendanceEvidence {
+  id           BigInt          @id @default(autoincrement())
+  attendanceId BigInt          @map("attendance_id")
+  eventType    AttendanceEvent @map("event_type")
+  objectKey    String          @unique @map("object_key")
+  mime         String
+  byteSize     Int             @map("byte_size")
+  sha256       String
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  attendance   Attendance      @relation(fields: [attendanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([attendanceId, eventType])
+  @@map("attendance_evidence")
+}
+
+model QrChallenge {
+  id           BigInt          @id @default(autoincrement())
+  tokenDigest  String          @unique @map("token_digest")
+  purpose      AttendanceEvent
+  issuedAt     DateTime        @map("issued_at") @db.Timestamptz(6)
+  expiresAt    DateTime        @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  issuerUserId BigInt          @map("issuer_user_id")
+  issuer       User            @relation(fields: [issuerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([expiresAt])
+  @@map("qr_challenges")
+}
+
+model LeaveRequest {
+  id          BigInt      @id @default(autoincrement())
+  employeeId  BigInt      @map("employee_id")
+  startDate   DateTime    @map("start_date") @db.Date
+  endDate     DateTime    @map("end_date") @db.Date
+  category    String
+  status      LeaveStatus @default(pending)
+  reason      String
+  decidedById BigInt?     @map("decided_by")
+  decidedAt   DateTime?   @map("decided_at") @db.Timestamptz(6)
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedBy   User?       @relation(fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  days        LeaveDay[]
+
+  @@unique([id, employeeId, status])
+  @@index([employeeId, status, startDate, endDate])
+  @@map("leave_requests")
+}
+
+model LeaveDay {
+  id             BigInt       @id @default(autoincrement())
+  leaveRequestId BigInt       @map("leave_request_id")
+  employeeId     BigInt       @map("employee_id")
+  businessDate   DateTime     @map("business_date") @db.Date
+  requestStatus  LeaveStatus  @default(approved) @map("request_status")
+  leaveRequest   LeaveRequest @relation(fields: [leaveRequestId, employeeId, requestStatus], references: [id, employeeId, status], onDelete: Restrict, onUpdate: Restrict)
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([employeeId, businessDate])
+  @@index([leaveRequestId])
+  @@map("leave_days")
+}
+
+model AuditEvent {
+  id          BigInt   @id @default(autoincrement())
+  actorUserId BigInt?  @map("actor_user_id")
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String   @map("target_id")
+  metadata    Json     @default("{}") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_events")
+}
+
+model Setting {
+  id          BigInt   @id @default(autoincrement())
+  key         String   @unique
+  value       Json     @db.JsonB
+  updatedById BigInt   @map("updated_by")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   User     @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("settings")
+}
+
+model IdempotencyKey {
+  id              BigInt   @id @default(autoincrement())
+  userId          BigInt   @map("user_id")
+  operation       String
+  requestKey      String   @map("request_key")
+  requestDigest   String   @map("request_digest")
+  resultReference String   @map("result_reference")
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(6)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, operation, requestKey])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
