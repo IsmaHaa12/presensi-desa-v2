@@ -2,7 +2,7 @@ name: Foundation gate
 
 on:
   push:
-    branches: [phase-1/foundation, phase-2/employee-management, main]
+    branches: [phase-1/foundation, phase-2/employee-management, phase-3/attendance-engine, main]
   pull_request:
     branches: [main]
 
@@ -55,6 +55,13 @@ jobs:
         with:
           name: employee-interface-screenshots
           path: test-results/employee-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish synthetic attendance interface screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attendance-interface-screenshots
+          path: test-results/attendance-screenshots/*.png
           if-no-files-found: error
           retention-days: 14
       - name: Verify separate database login and privilege boundaries
@@ -120,7 +127,7 @@ jobs:
           trivy fs --format cyclonedx --include-dev-deps --output "$sbom" .
           jq -e '.bomFormat == "CycloneDX" and
             ([.components[] | if .group then .group + "/" + .name else .name end] |
-            contains(["@nestjs/core", "react", "vite", "zod", "otplib", "express"]))' "$sbom"
+            contains(["@nestjs/core", "react", "vite", "zod", "otplib", "express", "sharp", "qr"]))' "$sbom"
           jq -r '"Application SBOM components: \(.components | length)"' "$sbom" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Scan the exact PostgreSQL image tested in CI
         run: |

@@ -15,6 +15,8 @@ The [foundation gate guide](docs/ci.md) describes automated verification, securi
 
 The [employee management guide](docs/employees.md) covers the administrator interface, account provisioning, and the API. Use synthetic records and accounts on loopback. The [Phase 2 verification report](docs/phase-2-verification.md) records the results, screenshots and open risks.
 
+The [attendance guide](docs/attendance.md) covers work schedules, QR operation, employee self-service, private evidence storage, and the API.
+
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
 

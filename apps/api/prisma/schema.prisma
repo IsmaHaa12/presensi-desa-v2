@@ -137,6 +137,7 @@ model Employee {
   attendance    Attendance[]
   leaveRequests LeaveRequest[]
   leaveDays     LeaveDay[]
+  qrUses        AttendanceQrUse[]
 
   @@index([active, id])
   @@map("employees")
@@ -204,9 +205,21 @@ model QrChallenge {
   revokedAt    DateTime?       @map("revoked_at") @db.Timestamptz(6)
   issuerUserId BigInt          @map("issuer_user_id")
   issuer       User            @relation(fields: [issuerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uses         AttendanceQrUse[]
 
   @@index([expiresAt])
   @@map("qr_challenges")
+}
+
+model AttendanceQrUse {
+  challengeId BigInt      @map("challenge_id")
+  employeeId  BigInt      @map("employee_id")
+  challenge   QrChallenge @relation(fields: [challengeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([challengeId, employeeId])
+  @@index([employeeId])
+  @@map("attendance_qr_uses")
 }
 
 model LeaveRequest {

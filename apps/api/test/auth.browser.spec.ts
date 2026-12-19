@@ -9,12 +9,15 @@ import { generateSync } from 'otplib';
 import { preview, type PreviewServer } from 'vite';
 import { hashPassword } from '../src/auth/password.js';
 import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
+import { businessDay, dateOnly } from '../src/attendance/attendance-clock.js';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createTestDatabase } from './test-database.js';
+import { createEvidenceFixture } from './evidence-fixture.js';
 
 const password = randomBytes(24).toString('base64url');
 let isolated: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+let evidence: Awaited<ReturnType<typeof createEvidenceFixture>> | undefined;
 let frontend: PreviewServer | undefined;
 let app: NestExpressApplication | undefined;
 let db: PrismaClient | undefined;
@@ -36,6 +39,7 @@ async function localPort() {
 
 test.beforeAll(async () => {
   isolated = await createTestDatabase();
+  evidence = await createEvidenceFixture();
   db = new PrismaClient({ adapter: createPostgresAdapter(isolated.url) });
   const digest = await hashPassword(password);
   admin = (await db.user.create({ data: {
@@ -48,6 +52,7 @@ test.beforeAll(async () => {
   const port = await localPort();
   origin = `http://127.0.0.1:${port}`;
   process.env.DATABASE_URL = isolated.url;
+  process.env.ATTENDANCE_EVIDENCE_DIR = evidence.path;
   process.env.NODE_ENV = 'test';
   process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP = 'true';
   process.env.AUTH_ORIGIN = origin;
@@ -82,6 +87,7 @@ test.afterAll(async () => {
         await db?.$disconnect();
       } finally {
         await isolated?.dispose();
+        await evidence?.dispose();
       }
     }
   }
@@ -167,7 +173,7 @@ test('a bootstrapped supervisor can log in and a duplicate bootstrap leaves the 
   await expect(page.getByRole('heading', { name: 'Dasbor Penyelia' })).toBeVisible();
 });
 
-async function openEmployeeManagement(page: Page) {
+async function signInAdministrator(page: Page) {
   const operator = await db!.user.create({ data: {
     username: 'synthetic-' + randomUUID(), passwordHash: await hashPassword(password), role: 'admin',
   } });
@@ -179,6 +185,10 @@ async function openEmployeeManagement(page: Page) {
   await signIn(page, operator.username);
   await page.getByLabel('Kode autentikator').fill(generateSync({ secret }));
   await page.getByRole('button', { name: 'Verifikasi', exact: true }).click();
+}
+
+async function openEmployeeManagement(page: Page) {
+  await signInAdministrator(page);
   await page.getByRole('link', { name: 'Data pegawai' }).click();
   await expect(page).toHaveURL(/\/dashboard\/admin\/pegawai$/);
   await expect(page.getByRole('heading', { name: 'Data pegawai' })).toBeVisible();
@@ -260,4 +270,139 @@ test('mobile roster and dialogs fit the viewport and support labelled search and
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(detail).toBeFocused();
+});
+
+async function attendanceEmployee(page: Page) {
+  const username = 'synthetic-' + randomUUID();
+  await db!.employee.create({ data: {
+    name: 'Pegawai Presensi Contoh', position: 'Staf Simulasi',
+    user: { create: { username, passwordHash: await hashPassword(password), role: 'employee' } },
+  } });
+  await page.goto(origin);
+  await signIn(page, username);
+  await page.getByRole('link', { name: 'Presensi', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Presensi pegawai' })).toBeVisible();
+}
+
+test('administrator displays and revokes a QR without publishing the token in a screenshot', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signInAdministrator(page);
+  await page.getByRole('link', { name: 'QR presensi' }).click();
+  await page.getByRole('button', { name: 'Buat QR' }).click();
+  await expect(page.getByRole('img', { name: 'QR presensi Masuk' })).toBeVisible();
+  await expect(page.getByText(/detik$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cabut QR' }).click();
+  await expect(page.getByRole('status')).toHaveText('Belum ada QR aktif.');
+  await page.screenshot({ path: join(test.info().project.outputDir, 'attendance-screenshots', 'qr-administrator.png') });
+});
+
+test('mobile employee scans QR, captures synthetic evidence, and checks in and out', async ({ browser, page }) => {
+  const [server] = await db!.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  const day = dateOnly(businessDay(server.now));
+  await db!.workSchedule.create({ data: {
+    weekday: day.getUTCDay() || 7, startTime: new Date('1970-01-01T00:00:00Z'),
+    endTime: new Date('1970-01-01T23:59:59Z'), graceMinutes: 5, effectiveFrom: day, effectiveTo: day,
+  } });
+  await signInAdministrator(page);
+  await page.getByRole('link', { name: 'QR presensi' }).click();
+  await page.getByRole('button', { name: 'Buat QR' }).click();
+  const symbol = page.locator('canvas.attendance-qr');
+  await expect(symbol).toHaveAttribute('width', /^\d+$/);
+  const matrix = await symbol.evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const width = canvas.width / 8;
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return Array.from({ length: width }, (_, y) => Array.from({ length: width }, (_, x) =>
+      data[(y * 8 * canvas.width + x * 8) * 4] < 100));
+  });
+  const device = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await device.addInitScript((qr) => {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async (constraints: MediaStreamConstraints) => {
+        const video = constraints.video;
+        const lookingOut = typeof video === 'object' && typeof video.facingMode === 'object'
+          && 'ideal' in video.facingMode && video.facingMode.ideal === 'environment';
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 360;
+        const ctx = canvas.getContext('2d')!;
+        function draw() {
+          ctx.fillStyle = '#eef4f0';
+          ctx.fillRect(0, 0, 480, 360);
+          if (lookingOut) {
+            const step = 7;
+            const x0 = (480 - qr.length * step) / 2;
+            const y0 = (360 - qr.length * step) / 2;
+            ctx.fillStyle = '#000';
+            qr.forEach((row, y) => row.forEach((dark, x) => {
+              if (dark) ctx.fillRect(x0 + x * step, y0 + y * step, step, step);
+            }));
+          } else {
+            ctx.fillStyle = '#284c40';
+            ctx.fillRect(128, 76, 224, 213);
+            ctx.fillStyle = '#c5dccf';
+            ctx.fillRect(158, 106, 164, 153);
+          }
+        }
+        draw();
+        const stream = canvas.captureStream(12);
+        const timer = setInterval(draw, 80);
+        const track = stream.getVideoTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { clearInterval(timer); stop(); };
+        return stream;
+      } });
+    }, matrix);
+    const staff = await device.newPage();
+    await attendanceEmployee(staff);
+    await staff.getByRole('button', { name: 'Pindai QR' }).click();
+    await expect.poll(() => staff.getByLabel('Kode QR presensi').evaluate((node) =>
+      (node as HTMLInputElement).value.startsWith('SIPDES1.'))).toBe(true);
+    await staff.getByRole('button', { name: 'Buka kamera swafoto' }).click();
+    await staff.getByRole('button', { name: 'Ambil foto', exact: true }).click();
+    await expect(staff.getByRole('img', { name: 'Pratinjau swafoto' })).toBeVisible();
+    await staff.route('**/api/attendance/events/check_in', async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort('failed');
+    }, { times: 1 });
+    await staff.getByRole('button', { name: 'Kirim presensi' }).click();
+    await expect(staff.getByRole('alert')).toContainText('Koneksi atau layanan presensi terganggu.');
+    await staff.getByRole('button', { name: 'Kirim presensi' }).click();
+    await expect(staff.getByText('Presensi masuk tercatat.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Pulang', exact: true }).click();
+    const issued = page.waitForResponse((response) => response.url().endsWith('/api/attendance/challenges') && response.status() === 201);
+    await page.getByRole('button', { name: 'Buat QR' }).click();
+    const { token } = await (await issued).json() as { token: string };
+    await staff.getByRole('button', { name: 'Pulang', exact: true }).click();
+    await staff.getByLabel('Kode QR presensi').fill(token);
+    await staff.getByRole('button', { name: 'Buka kamera swafoto' }).click();
+    await staff.getByRole('button', { name: 'Ambil foto', exact: true }).click();
+    await staff.getByRole('button', { name: 'Kirim presensi' }).click();
+    await expect(staff.getByText('Presensi pulang tercatat.')).toBeVisible();
+    expect(await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await staff.getByRole('button', { name: 'Bukti masuk' }).click();
+    await expect(staff.getByRole('img', { name: 'Bukti swafoto presensi' })).toBeVisible();
+    await expect.poll(() => staff.getByRole('img', { name: 'Bukti swafoto presensi' })
+      .evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await staff.getByRole('button', { name: 'Tutup bukti' }).click();
+    await staff.screenshot({
+      path: join(test.info().project.outputDir, 'attendance-screenshots', 'presensi-pegawai.png'), fullPage: true,
+    });
+    await page.getByRole('button', { name: 'Cabut QR' }).click();
+  } finally { await device.close(); }
+});
+
+test('camera permission denial is explained and leaves the alternate QR input available', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      throw new DOMException('Synthetic camera permission denial.', 'NotAllowedError');
+    } });
+  });
+  await attendanceEmployee(page);
+  await page.getByRole('button', { name: 'Pindai QR' }).click();
+  await expect(page.getByRole('alert')).toContainText('Izin kamera ditolak.');
+  await page.getByRole('button', { name: 'Tutup kamera' }).click();
+  await expect(page.getByLabel('Kode QR presensi')).toBeEditable();
 });
