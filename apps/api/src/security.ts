@@ -1,10 +1,12 @@
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
+import { employeeErrors } from '@sipdes/contracts';
 
 const publicMessages = new Set([
   'Invalid credentials.', 'Invalid verification.', 'Authentication required.', 'Access denied.',
   'Invalid login request.', 'Invalid logout request.', 'Invalid verification request.',
   'Invalid CSRF token.', 'Invalid request origin.', 'Try again later.',
+  ...Object.values(employeeErrors),
 ]);
 
 export function securityHeaders(_request: Request, response: Response, next: NextFunction) {

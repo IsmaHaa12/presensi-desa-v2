@@ -2,11 +2,13 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { generateSync } from 'otplib';
 import { preview, type PreviewServer } from 'vite';
 import { hashPassword } from '../src/auth/password.js';
+import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createTestDatabase } from './test-database.js';
@@ -163,4 +165,99 @@ test('a bootstrapped supervisor can log in and a duplicate bootstrap leaves the 
   await page.goto(origin);
   await signIn(page, username, secret);
   await expect(page.getByRole('heading', { name: 'Dasbor Penyelia' })).toBeVisible();
+});
+
+async function openEmployeeManagement(page: Page) {
+  const operator = await db!.user.create({ data: {
+    username: 'synthetic-' + randomUUID(), passwordHash: await hashPassword(password), role: 'admin',
+  } });
+  const secret = newMfaSecret();
+  await db!.adminMfa.create({ data: {
+    userId: operator.id, encryptedSecret: new MfaVault().encrypt(operator.id, secret), lastUsedStep: 0n,
+  } });
+  await page.goto(origin);
+  await signIn(page, operator.username);
+  await page.getByLabel('Kode autentikator').fill(generateSync({ secret }));
+  await page.getByRole('button', { name: 'Verifikasi', exact: true }).click();
+  await page.getByRole('link', { name: 'Data pegawai' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/admin\/pegawai$/);
+  await expect(page.getByRole('heading', { name: 'Data pegawai' })).toBeVisible();
+}
+
+test('administrator can list, filter, create, edit, provision and change employment status', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const names = ['Rina', 'Arif', 'Dewi', 'Bayu', 'Nisa', 'Fajar', 'Lina', 'Bima', 'Sinta', 'Agus', 'Indah', 'Dimas'];
+  const positions = ['Staf Administrasi', 'Staf Pelayanan', 'Operator Data', 'Petugas Arsip'];
+  await db!.employee.createMany({ data: names.map((name, index) => ({
+    name: name + ' Contoh', employeeCode: 'SIM-' + String(index + 1).padStart(3, '0'),
+    position: positions[index % positions.length], active: index % 4 !== 3,
+  })) });
+  await openEmployeeManagement(page);
+  const table = page.getByRole('table', { name: 'Data pegawai' });
+  await expect(table.getByRole('row')).toHaveCount(11);
+  await page.screenshot({ path: join(test.info().project.outputDir, 'employee-screenshots', 'pegawai-desktop.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Berikutnya' }).click();
+  await expect(page.getByText('11–12 dari 12 pegawai')).toBeVisible();
+  await page.getByLabel('Status pegawai').selectOption('inactive');
+  await expect(table.getByRole('row')).toHaveCount(4);
+  await page.getByRole('searchbox', { name: 'Cari pegawai' }).fill('SIM-012');
+  await page.getByRole('button', { name: 'Cari', exact: true }).click();
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(table.getByText('Dimas Contoh')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Tambah pegawai' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveAccessibleName('Tambah pegawai');
+  await dialog.getByLabel('Nomor pegawai').fill('SIM-013');
+  await dialog.getByLabel('Nama lengkap').fill('Sari Contoh');
+  await dialog.getByLabel('Jabatan').fill('Petugas Arsip');
+  await dialog.getByRole('button', { name: 'Simpan data' }).click();
+  await expect(dialog.getByText('Sari Contoh')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Ubah data' }).click();
+  await dialog.getByLabel('Jabatan').fill('Staf Arsip');
+  await dialog.getByRole('button', { name: 'Simpan data' }).click();
+  await expect(dialog.getByText('Staf Arsip', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Buat akun masuk' }).click();
+  const username = 'synthetic-' + randomUUID();
+  await dialog.getByLabel('Nama pengguna').fill(username);
+  await dialog.getByLabel('Kata sandi baru').fill(randomBytes(24).toString('base64url'));
+  await dialog.getByRole('button', { name: 'Buat akun', exact: true }).click();
+  await expect(dialog.getByText('Terkait', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(username)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Nonaktifkan', exact: true }).click();
+  await expect(dialog).toHaveAccessibleName('Nonaktifkan pegawai');
+  await dialog.getByRole('button', { name: 'Konfirmasi' }).click();
+  await expect(dialog.getByText('Nonaktif', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Aktifkan', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Konfirmasi' }).click();
+  await expect(dialog.getByText('Aktif', { exact: true })).toBeVisible();
+});
+
+test('mobile roster and dialogs fit the viewport and support labelled search and keyboard dismissal', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await db!.employee.createMany({ data: [
+    { name: 'Contoh Seluler Satu', employeeCode: 'SIM-M01', position: 'Staf Administrasi' },
+    { name: 'Contoh Seluler Dua', employeeCode: 'SIM-M02', position: 'Staf Pelayanan' },
+    { name: 'Contoh Seluler Tiga', employeeCode: 'SIM-M03', position: 'Operator Data', active: false },
+  ] });
+  await openEmployeeManagement(page);
+  const search = page.getByRole('searchbox', { name: 'Cari pegawai' });
+  await search.fill('sim-tidak-ditemukan');
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Pegawai tidak ditemukan' })).toBeVisible();
+  await search.fill('Contoh Seluler');
+  await search.press('Enter');
+  const detail = page.getByRole('button', { name: 'Detail Contoh Seluler Dua' });
+  await expect(detail).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: join(test.info().project.outputDir, 'employee-screenshots', 'pegawai-mobile.png'), fullPage: true });
+  await detail.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Detail pegawai' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Staf Pelayanan')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(detail).toBeFocused();
 });

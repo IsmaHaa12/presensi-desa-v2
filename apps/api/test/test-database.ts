@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,18 @@ import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 const run = promisify(execFile);
 const require = createRequire(import.meta.url);
 const workdir = fileURLToPath(new URL('../', import.meta.url));
+
+export async function applyTestRuntimeGrants(db: PrismaClient, schema: string, role: string) {
+  if (!/^sipdes_test_[a-f0-9]{32}$/.test(schema) || !/^sipdes_test_api_[a-f0-9]{32}$/.test(role)) {
+    throw new Error('Runtime grant fixtures require a generated test schema and role.');
+  }
+  const grants = readFileSync(new URL('../prisma/runtime-grants.sql', import.meta.url), 'utf8')
+    .split('\n').filter((line) => !line.startsWith('--')).join('\n')
+    .replaceAll(':"app_schema"', '"' + schema + '"').replaceAll(':"runtime_role"', '"' + role + '"');
+  for (const statement of grants.split(';').map((value) => value.trim()).filter(Boolean)) {
+    await db.$executeRaw(Prisma.raw(statement));
+  }
+}
 
 export async function createTestDatabase() {
   const databaseUrl = resolveDatabaseUrl();

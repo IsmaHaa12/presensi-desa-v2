@@ -19,5 +19,6 @@ import { PasswordVerifier } from './password.js';
     { provide: APP_GUARD, useClass: AuthenticationGuard },
     { provide: APP_GUARD, useClass: AuthorizationGuard },
   ],
+  exports: [PasswordVerifier],
 })
 export class AuthModule {}

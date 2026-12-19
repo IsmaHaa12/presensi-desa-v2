@@ -6,7 +6,7 @@ Single village, one work shift per business date initially. PostgreSQL timestamp
 | Table | Key fields and constraints |
 |---|---|
 | users | id, username unique (normalized), password hash, role, active, timestamps |
-| employees | id, user_id unique FK, name, position, active, timestamps |
+| employees | id, unique employee_code, optional unique user_id FK, name, position, active, version, timestamps |
 | work_schedules | id, weekday, start/end local time, grace minutes, effective_from, effective_to; validate non-overlapping effective periods |
 | holidays | id, business_date unique, label |
 | attendance | id, employee_id FK, business_date, check_in_at, check_out_at nullable, status, scheduled_start_at, scheduled_end_at, grace_minutes; unique(employee_id,business_date) |
@@ -19,6 +19,14 @@ Single village, one work shift per business date initially. PostgreSQL timestamp
 | idempotency_keys | id, user_id FK, operation, request_key, request_digest, result_reference, expires_at; unique(user_id,operation,request_key) |
 ## Invariants
 Roles and statuses use application enums and database checks where supported. Check-out cannot precede check-in. Leave end >= start; challenge expiry > issue. Employee/user linkage must agree. No cascading deletion of attendance or audit. Deactivate accounts instead. Absence is derived from expected working days minus valid attendance/approved leave; do not silently mark future dates absent.
+
+## Phase 2 employee lifecycle
+
+Employee records are created active and may exist before an account is provisioned. The employee identifier is unique, normalized to uppercase, and separate from the internal bigint key. The existing attendance and leave foreign keys continue to reference that key. Existing rows receive an identifier derived from their bigint key. Their account links and historical references are preserved.
+
+An administrator may deactivate an active record and reactivate an inactive record. A database trigger advances the version and timestamp on each update and synchronizes the linked employee account. Existing account triggers revoke sessions in that same transaction. Reactivation permits a fresh sign-in. Revoked sessions stay revoked. The lifecycle update rejects a legacy link to a supervisor or administrator so their account state is protected.
+
+The API compares the submitted version to the current version and includes it in writes. The application locks and rechecks the administrator and their MFA-verified session before mutating a row and appending the audit event in one transaction. The provisioning function locks the target row and also checks its version, active status and absence of an account before inserting a fixed employee role and setting the link. The application hashes the supplied secret before opening the write transaction. [Employee API and database permissions](employees.md)
 ## Transactions
 All attendance and leave approval operations acquire the employee row lock first, then read relevant day records. Recheck active status, business date, QR purpose/expiry/revocation, schedule and approved leave inside transaction. Check-in inserts attendance and evidence metadata atomically; unique constraint is final duplicate guard. Checkout updates existing record only if checkout is null. Same idempotency key and digest returns prior result; changed digest returns conflict. Retry deadlocks boundedly. Leave approval locks employee then checks attendance and overlapping approved days before inserting leave_days. Corrections use same locking order and audit reason.
 Private image storage is not transactional: validate/re-encode and stage object before DB commit; on failure clean staged object, with periodic orphan reconciliation and grace period. Never expose object keys as public URLs.
