@@ -4,6 +4,7 @@ import type { MfaStage, Role, SessionResponse } from '@sipdes/contracts';
 import { AuthRequestError, checkDashboard, getSession, login, logout } from './auth-api';
 import { AdminAttendance, EmployeeAttendance } from './attendance';
 import { EmployeeManagement } from './employees';
+import { LeaveManagement } from './leave';
 import { MfaRevocation, MfaVerification } from './mfa';
 import './styles.css';
 
@@ -17,6 +18,7 @@ const attendanceRoute = '/dashboard/employee/presensi';
 
 function dashboardPage(role: Role) {
   const path = window.location.pathname;
+  if ((role === 'admin' || role === 'employee') && path === '/dashboard/' + role + '/izin') return path;
   if (role === 'admin' && (path === employeeRoute || path === qrRoute)) return path;
   if (role === 'employee' && path === attendanceRoute) return path;
   return '/dashboard/' + role;
@@ -85,6 +87,7 @@ function App() {
     document.title = route === employeeRoute ? 'Data pegawai | SIPDES'
       : route === qrRoute ? 'QR presensi | SIPDES'
       : route === attendanceRoute ? 'Presensi pegawai | SIPDES'
+      : route.endsWith('/izin') ? 'Pengajuan izin | SIPDES'
       : session ? `Dasbor ${roleLabels[session.user.role]} | SIPDES` : 'Masuk | SIPDES';
   }, [session, view.kind]);
 
@@ -223,10 +226,12 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
           <a href="/dashboard/admin" aria-current={route === '/dashboard/admin' ? 'page' : undefined}>Ringkasan</a>
           <a href={employeeRoute} aria-current={route === employeeRoute ? 'page' : undefined}>Data pegawai</a>
           <a href={qrRoute} aria-current={route === qrRoute ? 'page' : undefined}>QR presensi</a>
+          <a href="/dashboard/admin/izin" aria-current={route === '/dashboard/admin/izin' ? 'page' : undefined}>Pengajuan izin</a>
         </nav>}
         {role === 'employee' && <nav aria-label="Navigasi pegawai">
           <a href="/dashboard/employee" aria-current={route === '/dashboard/employee' ? 'page' : undefined}>Ringkasan</a>
           <a href={attendanceRoute} aria-current={route === attendanceRoute ? 'page' : undefined}>Presensi</a>
+          <a href="/dashboard/employee/izin" aria-current={route === '/dashboard/employee/izin' ? 'page' : undefined}>Pengajuan izin</a>
         </nav>}
         <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
           {pending ? 'Sedang keluar…' : 'Keluar'}
@@ -235,6 +240,7 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
       {route === employeeRoute && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
         : route === qrRoute && access === 'ready' ? <AdminAttendance onExpired={onExpired} sessionError={error} />
         : route === attendanceRoute && access === 'ready' ? <EmployeeAttendance onExpired={onExpired} sessionError={error} />
+        : route === '/dashboard/' + role + '/izin' && access === 'ready' ? <LeaveManagement admin={role === 'admin'} onExpired={onExpired} sessionError={error} />
         : <main className="dashboard">
         {error && <p role="alert" className="notice error">{error}</p>}
         {access === 'loading' && <p role="status">Memuat dasbor…</p>}

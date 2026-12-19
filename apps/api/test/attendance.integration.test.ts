@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   attendanceErrors, attendanceHistorySchema, qrChallengeSchema, receiptSchema, type AttendanceEvent, type Role,
 } from '@sipdes/contracts';
+import { leaveDetail, leaveErrors, leaveId, leavePage } from '@sipdes/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -342,4 +343,154 @@ it('lets administrators configure effective policy dates without overlapping wee
   const policy = await get('/attendance/policy', admin);
   expect(policy.status).toBe(200);
   expect(await policy.json()).toMatchObject({ schedules: expect.arrayContaining([{ id, ...schedule, effectiveTo: day }]) });
+});
+
+function leavePost(path: string, who: Actor, body: unknown) {
+  return write('/leave/' + path, who, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+function leaveInput() {
+  return { category: 'izin', startDate: businessDay(now), endDate: businessDay(now), reason: 'Keperluan simulasi' };
+}
+async function newRequest(who: Actor, input = leaveInput()) {
+  const response = await leavePost('requests', who, input);
+  expect(response.status).toBe(201);
+  return leaveId.parse(await response.json()).id;
+}
+function decision(id: string, action = 'approve', reason?: string, who = admin) {
+  return leavePost('admin/' + id + '/decision', who, { action, reason });
+}
+async function readDetail(id: string, who: Actor) {
+  const response = await get('/leave/requests/' + id, who);
+  expect(response.status).toBe(200);
+  return leaveDetail.parse(await response.json());
+}
+
+it('accepts four categories, bounds dates and free text, and refuses server-owned fields', async () => {
+  const worker = await actor('employee');
+  for (const category of ['izin','sakit','cuti','dinas_luar']) await newRequest(worker, { ...leaveInput(), category });
+  for (const fields of [{ category: 'other' }, { reason: ' ' }, { reason: 'a'.repeat(501) }, { startDate: '2031-02-29' },
+    { endDate: '2020-01-01' }, { startDate: '2032-01-01', endDate: '2033-01-01' }, { employeeId: '1' }, { status: 'approved' }]) {
+    await rejected(await leavePost('requests', worker, { ...leaveInput(), ...fields }), 400);
+  }
+  expect(await db.leaveRequest.count({ where: { employeeId: worker.employeeId } })).toBe(4);
+});
+
+it('isolates lists, detail, cancellation and administrative decisions by owner, role and MFA', async () => {
+  const owner = await actor('employee'), other = await actor('employee'), supervisor = await actor('supervisor');
+  const id = await newRequest(owner);
+  const list = await get('/leave/requests', other);
+  expect(leavePage.parse(await list.json()).items).toEqual([]);
+  await rejected(await get('/leave/requests/' + id, other), 404);
+  await rejected(await leavePost('requests/' + id + '/cancel', other, {}), 404);
+  await rejected(await get('/leave/admin', supervisor), 403);
+  await rejected(await decision(id, 'approve', undefined, other), 403);
+  await rejected(await get('/leave/admin'), 401);
+  const unverified = await actor('admin');
+  await db.authSession.updateMany({ where: { userId: unverified.id }, data: { mfaVerifiedAt: null } });
+  await rejected(await decision(id, 'approve', undefined, unverified), 401);
+  await rejected(await get('/leave/requests?employeeId=1', owner), 400);
+  const response = await get('/leave/admin?status=pending&category=izin&q=Presensi', admin);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(leavePage.parse(await response.json()).items.some((r) => r.id === id)).toBe(true);
+});
+
+it('refuses self-approval even with a verified administrator session', async () => {
+  const changedRole = await actor('admin');
+  const employee = await db.employee.create({ data: { userId: changedRole.id, name: 'Uji peran', position: 'Simulasi' } });
+  const r = await db.leaveRequest.create({ data: { employeeId: employee.id, category: 'cuti', reason: 'Simulasi',
+    startDate: now, endDate: now } });
+  await rejected(await decision(String(r.id), 'approve', undefined, changedRole), 403, leaveErrors.forbidden);
+});
+
+it('allows only a pending owner cancellation and keeps rejected feedback private', async () => {
+  const owner = await actor('employee'), id = await newRequest(owner);
+  await rejected(await leavePost('requests/' + id + '/cancel', owner, {}), 200);
+  await rejected(await leavePost('requests/' + id + '/cancel', owner, {}), 409);
+  await rejected(await decision(id), 409);
+  expect((await readDetail(id, owner)).status).toBe('cancelled');
+  const rejectedId = await newRequest(owner);
+  await rejected(await decision(rejectedId, 'reject'), 400);
+  await rejected(await decision(rejectedId, 'reject', 'Simulasi keputusan'), 200);
+  expect(await readDetail(rejectedId, owner)).toMatchObject({ status: 'rejected', days: [], decisionReason: 'Simulasi keputusan' });
+  expect(await (await get('/leave/admin', admin)).text()).not.toContain('Simulasi keputusan');
+});
+
+it('approves only scheduled non-holiday Jakarta dates in an inclusive multi-day period', async () => {
+  const owner = await actor('employee');
+  now = new Date('2040-03-04T17:00:00Z');
+  const startDate = businessDay(now);
+  expect(startDate).toBe('2040-03-05');
+  await shift(startDate); await shift('2040-03-06'); await shift('2040-03-08');
+  await db.holiday.create({ data: { businessDate: dateOnly('2040-03-06'), label: 'Libur simulasi' } });
+  const id = await newRequest(owner, { ...leaveInput(), startDate, endDate: '2040-03-08' });
+  expect((await readDetail(id, owner)).days).toEqual([]);
+  await rejected(await decision(id), 200);
+  expect(await readDetail(id, owner)).toMatchObject({ status: 'approved', days: [startDate, '2040-03-08'] });
+  await rejected(await leavePost('requests/' + id + '/cancel', owner, {}), 409);
+  const holiday = await newRequest(owner, { ...leaveInput(), startDate:'2040-03-06', endDate:'2040-03-06' });
+  await rejected(await decision(holiday), 409, leaveErrors.overlap);
+});
+
+it('keeps no-workday requests pending and handles concurrent overlapping approvals and duplicate decisions', async () => {
+  const owner = await actor('employee');
+  const first = await newRequest(owner), second = await newRequest(owner);
+  await rejected(await decision(first), 409, leaveErrors.schedule);
+  await shift();
+  const responses = await Promise.all([decision(first), decision(second)]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200,409]);
+  const winner = responses[0].ok ? first : second;
+  await rejected(await decision(winner), 409, leaveErrors.changed);
+  expect(await db.leaveDay.count({ where: { employeeId: owner.employeeId } })).toBe(1);
+});
+
+it('requires a reason to revoke, retains approval and audit evidence, and releases the dates', async () => {
+  const owner = await actor('employee'); await shift();
+  const id = await newRequest(owner);
+  await rejected(await decision(id), 200);
+  const approved = await readDetail(id, owner);
+  await rejected(await decision(id, 'revoke', ' '), 400);
+  await rejected(await decision(id, 'revoke', 'Koreksi simulasi'), 200);
+  await rejected(await decision(id, 'revoke', 'Pengulangan'), 409);
+  const history = await readDetail(id, owner);
+  expect(history).toMatchObject({ status:'cancelled', days:[], decidedAt:approved.decidedAt, decisionReason:'Koreksi simulasi' });
+  expect(history.revokedAt).toBeTruthy();
+  expect(history.revokedWorkdays).toEqual(approved.days);
+  const audit = await db.auditEvent.findMany({ where: { targetType:'leave_request', targetId:id }, orderBy:{id:'asc'} });
+  expect(audit.map((e) => e.action)).toEqual(['leave.created','leave.approved','leave.revoked']);
+  expect(audit.map((e) => e.metadata)).toEqual([{}, {}, {}]);
+  await accepted(await submit(owner, (await challenge()).token));
+});
+
+it('serializes actual check-in and approval with one committed outcome', async () => {
+  const owner = await actor('employee'); await shift();
+  const id = await newRequest(owner), qr = await challenge();
+  const responses = await Promise.all([submit(owner, qr.token), decision(id)]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200,409]);
+  const count = await db.attendance.count({ where: { employeeId: owner.employeeId } });
+  const days = await db.leaveDay.count({ where: { employeeId: owner.employeeId } });
+  expect(count + days).toBe(1);
+  expect((await readDetail(id, owner)).status).toBe(count ? 'pending' : 'approved');
+});
+
+it('keeps prior attendance intact and denies approval of a deactivated employee request', async () => {
+  const owner = await actor('employee'), id = await newRequest(owner); await shift();
+  const receipt = await accepted(await submit(owner,(await challenge()).token));
+  await rejected(await decision(id),409,leaveErrors.attendance);
+  expect(await db.attendance.count({where:{id:BigInt(receipt.id)}})).toBe(1);
+  await db.employee.update({where:{id:owner.employeeId},data:{active:false}});
+  await rejected(await decision(id),403);
+});
+
+it('rolls back approval and its day rows when the audit write fails', async () => {
+  const owner = await actor('employee'); await shift();
+  const id = await newRequest(owner);
+  const audit = Prisma.raw('"' + isolated!.schema + '"."audit_events"');
+  await db.$executeRaw`ALTER TABLE ${audit} ADD CONSTRAINT no_leave_approval CHECK (action <> 'leave.approved') NOT VALID`;
+  try {
+    await rejected(await decision(id),500);
+    expect(await readDetail(id,owner)).toMatchObject({status:'pending',days:[]});
+  } finally {
+    await db.$executeRaw`ALTER TABLE ${audit} DROP CONSTRAINT no_leave_approval`;
+  }
+  await rejected(await decision(id),200);
 });

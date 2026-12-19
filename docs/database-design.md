@@ -39,10 +39,18 @@ Attendance reuses the work schedules, holidays, approved leave days, attendance,
 The service locks the employee, their user and session, then the challenge. It reads the database clock and applies the Asia/Jakarta business date. The QR use, event, evidence metadata, retry key and audit event commit together. Work schedule times and the lateness margin are copied to attendance on check-in. Check-out uses the stored shift and the same business date. A future leave approval transaction must take the same employee lock before checking attendance and creating approved days.
 
 Evidence is normalized and staged before the transaction. Publishing the completed file is the final operation before commit. Rollback releases staged bytes. An ambiguous commit can leave a private published file, so periodic cleanup waits one hour and checks the database before removing it. Successful retries reconstruct the original receipt from the stored event and evidence. [Attendance operations and evidence](attendance.md)
+## Phase 4 leave management
+
+The sixth migration extends the existing leave status enum with `cancelled`. A partial GiST exclusion constraint rejects overlapping inclusive approved intervals for an employee, including overlaps on holidays. Existing per-day uniqueness and approved-parent foreign keys remain in force. No new application table or extension is required.
+
+The leave write routine locks the target employee, then the authenticated user and session, then the request. It rechecks the actor, MFA, current state, overlap and attendance. A single statement snapshots the scheduled non-holiday dates. The approval, active days and audit insert commit as one transaction. On revocation the routine transfers the former workday dates into `revoked_workdays`, sets `revoked_at`, and stores the correction reason in `decision_reason`. The original decision remains attributable. The audit row references the request without copying its private text. [Leave lifecycle and reporting inputs](leave.md)
+
+The runtime role has column-level summary reads and execution rights on two schema-bound functions. It has no direct leave writes or direct reads of request and decision reasons. The detail function checks the session and ownership or administrator MFA. The NestJS service reads the authorized notes, summary and days in one repeatable-read snapshot. Other sessions see committed states only. [PostgreSQL row locks](https://www.postgresql.org/docs/17/explicit-locking.html)
+
 ## Indexes
 attendance(business_date,status), attendance(employee_id,business_date) unique; leave_requests(employee_id,status,start_date,end_date); qr_challenges(expires_at); audit_events(target_type,target_id,created_at), audit_events(actor_user_id,created_at); idempotency_keys(expires_at). Verify plans with realistic synthetic data.
 ## Required integration tests
 Concurrent check-ins; concurrent checkout; idempotency retry and mismatch; checkout before check-in; wrong/expired/revoked QR; approval vs check-in race; overlapping leave; holiday and timezone boundary; employee deactivation; unauthorized evidence read; failed storage and DB commit; audit rollback; report reconciliation; backup/restore.
 Run against actual target database, not only SQLite. No claim of migration compatibility or performance until executed.
 ## Open decisions
-Actual schedule and overnight shifts, leave categories and approval authority, photo retention, holiday source, report formats, database version and hosting. Overnight shifts are out of initial scope until confirmed.
+Confirm actual schedules, overnight shifts, supervisor approval authority, photo retention, holiday sources, report formats and hosting. Leave categories for the isolated implementation are documented in the leave API.
