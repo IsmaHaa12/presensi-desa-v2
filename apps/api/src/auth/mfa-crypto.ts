@@ -25,6 +25,10 @@ export class MfaVault {
     if (value && !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new Error('Invalid AUTH_MFA_KEY.');
     if (process.env.NODE_ENV === 'production' && !value) throw new Error('Production requires AUTH_MFA_KEY.');
     this.key = value ? Buffer.from(value, 'base64url') : undefined;
+    const csrfSecret = process.env.AUTH_CSRF_SECRET;
+    if (this.key && csrfSecret && this.key.equals(Buffer.from(csrfSecret, 'base64url'))) {
+      throw new Error('AUTH_MFA_KEY must be independent of AUTH_CSRF_SECRET.');
+    }
   }
 
   requireKey() {

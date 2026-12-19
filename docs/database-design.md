@@ -1,5 +1,5 @@
 # Database engineering — Phase 1.4
-Status: proposed design, not executed. Target PostgreSQL; exact supported version pending preflight.
+The foundational schema and authentication migrations run on PostgreSQL 17. The checked-in migration SQL is authoritative for implemented constraints, including custom constraints and triggers. Business transaction rules and stakeholder decisions below remain proposals. [Migration verification and restore](ci.md)
 ## Scope and conventions
 Single village, one work shift per business date initially. PostgreSQL timestamptz(6) for instants; DATE for business date derived server-side in configured timezone (default Asia/Jakarta). BIGINT generated identity primary keys; foreign keys restrict deletion of historical records. No production data in fixtures. All schema changes via Prisma migrations (custom SQL for constraints where needed) after scaffold.
 ## Tables

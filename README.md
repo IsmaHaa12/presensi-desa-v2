@@ -11,6 +11,8 @@ The [Phase 1.6 authentication guide](docs/authentication.md) explains the local 
 
 The [Phase 1.7 security baseline](docs/security-baseline.md) covers administrator MFA activation, recovery, database roles, and verification.
 
+The [foundation gate guide](docs/ci.md) describes automated verification, security evidence, and the disposable database restore test.
+
 1. Use the existing ignored root `.env` if the Compose database is already running. For a fresh local setup, run [Initialize-LocalEnv.ps1](scripts/Initialize-LocalEnv.ps1) to create a unique password, then run `pnpm.cmd db:up`.
 2. Install, apply the checked-in migration, and build from the repository root.
 
@@ -44,12 +46,14 @@ Prisma and the API accept `DATABASE_URL`. In local development, they can derive 
 pnpm.cmd typecheck
 pnpm.cmd build
 pnpm.cmd test:integration
+# Install Chromium only if Playwright cannot find its existing browser.
 pnpm.cmd --filter @sipdes/api exec playwright install chromium
 pnpm.cmd test:browser
+pnpm.cmd test:smoke
 pnpm.cmd audit
 pnpm.cmd audit --prod
 ```
 
-The integration suite needs a development PostgreSQL database and permission to create a schema. It deploys the migration into a uniquely named schema, writes synthetic fixtures through Prisma, runs HTTP tests against an ephemeral port, and drops the test schema at teardown.
+The integration suite needs a development PostgreSQL database and permission to create a schema. It deploys the migrations into a uniquely named schema, writes synthetic fixtures through Prisma, runs HTTP tests against an ephemeral port, and drops the test schema at teardown. Run the smoke checks after building, with loopback ports 3000, 4173 and 5173 available.
 
 The initial schema uses ISO weekdays from Monday (1) through Sunday (7) and inclusive schedule effective dates. Leave day rows reference an approved request for the same employee through a composite foreign key. The future leave service must validate that its derived dates fall inside that request and coordinate with attendance writes.

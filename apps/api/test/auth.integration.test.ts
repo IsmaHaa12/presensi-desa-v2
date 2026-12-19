@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import { tokenDigest } from '../src/auth/auth-http.js';
 import { AuthorizationGuard } from '../src/auth/auth.guards.js';
+import { MfaVault } from '../src/auth/mfa-crypto.js';
 import { hashPassword, PasswordVerifier, verifyPassword } from '../src/auth/password.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { createTestDatabase } from './test-database.js';
@@ -378,6 +379,16 @@ describe('authentication against PostgreSQL', () => {
 });
 
 describe('administrator MFA and security controls', () => {
+  it('rejects an MFA key that reuses the CSRF secret', () => {
+    const previous = process.env.AUTH_CSRF_SECRET;
+    vi.stubEnv('AUTH_CSRF_SECRET', process.env.AUTH_MFA_KEY);
+    try {
+      expect(() => new MfaVault()).toThrow('AUTH_MFA_KEY must be independent of AUTH_CSRF_SECRET.');
+    } finally {
+      vi.stubEnv('AUTH_CSRF_SECRET', previous);
+    }
+  });
+
   it('requires an out-of-band grant, encrypts enrollment, and issues no administrator session before TOTP proof', async () => {
     const user = await account('admin');
     const { jar, response } = await signIn(user.username);
