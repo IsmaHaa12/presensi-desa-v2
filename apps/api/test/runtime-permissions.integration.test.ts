@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
-import { createTestDatabase } from './test-database.js';
+import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
 
 it('allows authentication locks and append-only audit while denying user and schema administration', async () => {
   const database = await createTestDatabase();
@@ -15,12 +14,7 @@ it('allows authentication locks and append-only audit while denying user and sch
   try {
     await db.$executeRaw`CREATE ROLE ${name} NOLOGIN`;
     created = true;
-    const grants = readFileSync(new URL('../prisma/runtime-grants.sql', import.meta.url), 'utf8')
-      .split('\n').filter((line) => !line.startsWith('--')).join('\n')
-      .replaceAll(':"app_schema"', `"${database.schema}"`).replaceAll(':"runtime_role"', `"${role}"`);
-    for (const statement of grants.split(';').map((value) => value.trim()).filter(Boolean)) {
-      await db.$executeRaw(Prisma.raw(statement));
-    }
+    await applyTestRuntimeGrants(db, database.schema, role);
     const user = await db.user.create({ data: { username: 'synthetic-runtime-boundary', passwordHash: 'fixture', role: 'admin' } });
     async function asRuntime<T>(query: (tx: Prisma.TransactionClient) => Promise<T>) {
       return db.$transaction(async (tx) => {
@@ -52,6 +46,19 @@ it('allows authentication locks and append-only audit while denying user and sch
       .rejects.toThrow(/permission denied/i);
     await expect(asRuntime((tx) => tx.$executeRaw`CREATE TABLE ${table('runtime_ddl_probe')} (id int)`))
       .rejects.toThrow(/permission denied/i);
+    const employee = await db.employee.create({ data: { name: 'Pegawai Uji Hak Akses', position: 'Simulasi' } });
+    await expect(asRuntime((tx) => tx.$queryRaw`SELECT employee_code FROM ${table('employees')} WHERE id = ${employee.id}`))
+      .resolves.toEqual([{ employee_code: employee.employeeCode }]);
+    await expect(asRuntime((tx) => tx.$executeRaw`UPDATE ${table('employees')} SET user_id = ${user.id} WHERE id = ${employee.id}`))
+      .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$executeRaw`UPDATE ${table('users')} SET active = false WHERE id = ${user.id}`))
+      .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$executeRaw`DELETE FROM ${table('employees')} WHERE id = ${employee.id}`))
+      .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$executeRaw`
+      INSERT INTO ${table('users')} (username, role, password_hash, updated_at)
+      VALUES ('synthetic-forbidden', 'admin', 'fixture', now())
+    `)).rejects.toThrow(/permission denied/i);
   } finally {
     try {
       await database.dispose();

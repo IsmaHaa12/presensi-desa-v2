@@ -38,11 +38,19 @@ export class PasswordVerifier implements OnModuleInit {
     this.fallbackHash = await hashPassword(randomBytes(32).toString('base64url'));
   }
 
-  async check(password: string, hash: string | undefined) {
+  check(password: string, hash: string | undefined) {
+    return this.withSlot(() => verifyPassword(password, hash, this.fallbackHash));
+  }
+
+  hash(password: string) {
+    return this.withSlot(() => hashPassword(password));
+  }
+
+  private async withSlot<T>(work: () => Promise<T>) {
     if (this.pending >= 8) throw new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS);
     this.pending++;
     try {
-      return await verifyPassword(password, hash, this.fallbackHash);
+      return await work();
     } finally {
       this.pending--;
     }

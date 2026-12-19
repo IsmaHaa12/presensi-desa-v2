@@ -18,7 +18,7 @@ async function request(path: string, options?: RequestInit) {
   return response;
 }
 
-async function csrfToken() {
+export async function csrfToken() {
   return csrfResponseSchema.parse(await (await request('csrf')).json()).csrfToken;
 }
 

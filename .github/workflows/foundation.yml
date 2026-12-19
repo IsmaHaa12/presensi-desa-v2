@@ -2,7 +2,7 @@ name: Foundation gate
 
 on:
   push:
-    branches: [phase-1/foundation, main]
+    branches: [phase-1/foundation, phase-2/employee-management, main]
   pull_request:
     branches: [main]
 
@@ -50,6 +50,13 @@ jobs:
         run: pnpm --filter @sipdes/api exec playwright install --with-deps chromium
       - name: Playwright Chromium tests
         run: pnpm --filter @sipdes/api test:browser
+      - name: Publish synthetic employee interface screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: employee-interface-screenshots
+          path: test-results/employee-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify separate database login and privilege boundaries
         run: bash scripts/ci-database.sh grants
       - name: HTTP smoke checks and authentication against the runtime role

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client';
 import type { MfaStage, Role, SessionResponse } from '@sipdes/contracts';
 import { AuthRequestError, checkDashboard, getSession, login, logout } from './auth-api';
+import { EmployeeManagement } from './employees';
 import { MfaRevocation, MfaVerification } from './mfa';
 import './styles.css';
 
@@ -9,6 +10,7 @@ const roleLabels: Record<Role, string> = {
   admin: 'Administrator', supervisor: 'Penyelia', employee: 'Pegawai',
 };
 const expiredMessage = 'Sesi berakhir. Silakan masuk kembali.';
+const employeeRoute = '/dashboard/admin/pegawai';
 
 type View =
   | { kind: 'loading' }
@@ -68,9 +70,11 @@ function App() {
   const session = view.kind === 'signed-in' ? view.session : null;
   useEffect(() => {
     if (view.kind === 'loading') return;
-    const route = session ? `/dashboard/${session.user.role}` : '/masuk';
+    const isEmployeeRoute = session?.user.role === 'admin' && window.location.pathname === employeeRoute;
+    const route = isEmployeeRoute ? employeeRoute : session ? `/dashboard/${session.user.role}` : '/masuk';
     if (window.location.pathname !== route) window.history.replaceState(null, '', route);
-    document.title = session ? `Dasbor ${roleLabels[session.user.role]} | SIPDES` : 'Masuk | SIPDES';
+    document.title = isEmployeeRoute ? 'Data pegawai | SIPDES'
+      : session ? `Dasbor ${roleLabels[session.user.role]} | SIPDES` : 'Masuk | SIPDES';
   }, [session, view.kind]);
 
   useEffect(() => {
@@ -189,6 +193,7 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
 }) {
   const [access, setAccess] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const { id, role, username } = session.user;
+  const employeePage = role === 'admin' && window.location.pathname === employeeRoute;
   useEffect(() => {
     const controller = new AbortController();
     void checkDashboard(role, controller.signal).then(() => setAccess('ready')).catch((failure: unknown) => {
@@ -201,13 +206,18 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
 
   return (
     <>
-      <header className="masthead">
-        <span className="brand">SIPDES</span>
+      <header className={role === 'admin' ? 'masthead employee-masthead' : 'masthead'}>
+        <span className="brand">{role === 'admin' && <span className="brand-mark" aria-hidden="true">S</span>}SIPDES</span>
+        {role === 'admin' && <nav aria-label="Navigasi administrator">
+          <a href="/dashboard/admin" aria-current={!employeePage ? 'page' : undefined}>Ringkasan</a>
+          <a href={employeeRoute} aria-current={employeePage ? 'page' : undefined}>Data pegawai</a>
+        </nav>}
         <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
           {pending ? 'Sedang keluar…' : 'Keluar'}
         </button>
       </header>
-      <main className="dashboard">
+      {employeePage && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
+        : <main className="dashboard">
         {error && <p role="alert" className="notice error">{error}</p>}
         {access === 'loading' && <p role="status">Memuat dasbor…</p>}
         {access === 'unavailable' && <p role="alert">Dasbor tidak dapat dibuka.</p>}
@@ -224,7 +234,7 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
             {role === 'admin' && <MfaRevocation onRevoked={onMfaRevoked} />}
           </section>
         )}
-      </main>
+      </main>}
     </>
   );
 }

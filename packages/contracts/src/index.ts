@@ -46,3 +46,5 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type MfaProof = z.infer<typeof mfaProofSchema>;
 export type MfaStage = z.infer<typeof mfaPendingSchema>['stage'];
+
+export * from './employees.js';

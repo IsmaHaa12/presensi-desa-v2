@@ -1,0 +1,203 @@
+.masthead.employee-masthead {
+  gap: 1.5rem;
+  padding: 0.75rem max(1.25rem, calc((100% - 73rem) / 2));
+}
+
+.employee-masthead .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #183c30;
+  font-size: 1rem;
+  letter-spacing: 0.09em;
+}
+
+.brand-mark {
+  display: grid;
+  width: 2.1rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.4rem;
+  background: #234f3c;
+  color: white;
+  letter-spacing: 0;
+}
+
+.employee-masthead nav {
+  display: flex;
+  flex: 1;
+  gap: 1.25rem;
+}
+
+.employee-masthead nav a {
+  padding: 0.65rem 0.15rem;
+  color: #4a6057;
+  font-size: 0.9rem;
+  font-weight: 650;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.employee-masthead nav a:hover,
+.employee-masthead nav a[aria-current="page"] {
+  border-bottom-color: #36654e;
+  color: #1b4935;
+}
+
+.employee-workspace {
+  width: min(100%, 75.5rem);
+  margin: auto;
+  padding: clamp(1.5rem, 5vw, 3rem) 1.25rem;
+  color: #1b3028;
+}
+
+.employee-page-heading,
+.employee-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.employee-page-heading { margin-bottom: 1.5rem; }
+.employee-page-heading h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.2rem); letter-spacing: -0.035em; }
+.employee-primary span { margin-right: 0.25rem; font-size: 1.15em; }
+
+.employee-workspace button,
+.employee-dialog button {
+  background: #24583f;
+  border-color: #24583f;
+  border-radius: 0.4rem;
+  font-size: 0.875rem;
+}
+
+.employee-workspace button.secondary,
+.employee-dialog button.secondary {
+  background: white;
+  border-color: #b9cbc0;
+  color: #214b39;
+}
+
+.employee-workspace button.secondary:hover:not(:disabled),
+.employee-dialog button.secondary:hover:not(:disabled) { background: #edf5ef; }
+.employee-workspace button:disabled,
+.employee-dialog button:disabled { cursor: default; opacity: 0.55; }
+
+.employee-panel {
+  background: white;
+  border: 1px solid #ceddd3;
+  border-radius: 0.65rem;
+  overflow: clip;
+}
+
+.employee-filters {
+  display: flex;
+  align-items: end;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid #dbe6dd;
+}
+
+.employee-filters form { flex: 1; max-width: 31rem; gap: 0.4rem; }
+.employee-search-input { display: flex; gap: 0.4rem; }
+.employee-search-input button { margin: 0; }
+.employee-status-filter { display: grid; gap: 0.4rem; }
+.employee-filters input, .employee-filters select {
+  min-height: 2.8rem;
+  min-width: 0;
+  border: 1px solid #b9cbc0;
+  border-radius: 0.4rem;
+  color: #1b3028;
+  background: white;
+}
+
+.employee-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.925rem; }
+.employee-table thead { background: #f1f6f2; }
+.employee-table thead th { padding: 0.75rem 1rem; color: #3b5649; font-size: 0.8rem; }
+.employee-table tbody th, .employee-table td { padding: 0.75rem 1rem; border-top: 1px solid #e4ebe6; }
+.employee-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.employee-table th:first-child { padding-left: 1.5rem; }
+.employee-table td:last-child, .employee-table th:last-child { padding-right: 1.5rem; }
+.employee-table tbody tr:hover { background: #f8fbf9; }
+.employee-table small { display: block; color: #51685c; margin-top: 0.15rem; }
+.employee-table small.employee-position-mobile { display: none; }
+.employee-row-action { text-align: right; }
+.employee-table .employee-row-action button { min-height: 2.35rem; padding: 0.35rem 0.8rem; }
+
+.employment-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.3rem;
+  background: #eef1ef;
+  color: #414f46;
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.employment-status::before {
+  content: "";
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.employment-status[data-status="active"] { background: #e7f4ea; color: #225534; }
+.employee-list-message { margin: 0; padding: 2.25rem 1.5rem; color: #42594d; }
+.employee-list-message h2 { margin: 0 0 0.25rem; font-size: 1.15rem; color: #1b3028; }
+.employee-list-message p { margin: 0 0 0.7rem; }
+
+.employee-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #dbe6dd;
+  color: #3b5649;
+  font-size: 0.85rem;
+}
+.employee-pagination div, .employee-dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.employee-dialog {
+  width: min(35rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: clamp(1rem, 5vw, 1.75rem);
+  border: 1px solid #b9cbc0;
+  border-radius: 0.65rem;
+  color: #1b3028;
+  background: white;
+}
+.employee-dialog::backdrop { background: #172e26a6; }
+.employee-dialog-heading { margin-bottom: 1rem; }
+.employee-dialog h2 { font-size: 1.35rem; margin: 0; }
+.employee-dialog form { gap: 0.5rem; }
+.employee-dialog input { border-color: #9fb4a8; }
+.employee-dialog p { margin: 0.3rem 0 0.55rem; }
+.employee-dialog-actions { margin-top: 1rem; }
+.employee-dialog-actions button { margin: 0; }
+.employee-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; margin: 0; }
+.employee-detail dt { font-size: 0.85rem; color: #4a6057; }
+.employee-detail dd { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+
+@media (max-width: 46rem) {
+  .employee-table .employee-position, .employee-table .employee-account { display: none; }
+  .employee-table small.employee-position-mobile { display: block; }
+}
+
+@media (max-width: 33rem) {
+  .masthead.employee-masthead { flex-wrap: wrap; gap: 0.25rem; padding-inline: 1rem; }
+  .employee-masthead nav { flex: 1 0 100%; order: 1; }
+  .employee-workspace { padding: 1.25rem 1rem 2rem; }
+  .employee-page-heading { flex-wrap: wrap; gap: 0.65rem; margin-bottom: 1rem; }
+  .employee-filters { flex-direction: column; align-items: stretch; padding: 0.85rem; }
+  .employee-table thead th, .employee-table tbody th, .employee-table td { padding-inline: 0.35rem; }
+  .employee-table th:first-child { padding-left: 0.75rem; }
+  .employee-table th:last-child, .employee-table td:last-child { padding-right: 0.75rem; }
+  .employee-table .employee-row-action button { padding-inline: 0.5rem; }
+  .employee-pagination { flex-wrap: wrap; padding: 0.85rem; }
+  .employee-detail { grid-template-columns: 1fr; }
+}

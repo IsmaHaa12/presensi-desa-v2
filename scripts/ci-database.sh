@@ -98,10 +98,15 @@ case ${1:-} in
       < apps/api/prisma/runtime-grants.sql
     [[ $(runtime_sql -Atc 'SELECT current_user') == sipdes_runtime ]]
     runtime_sql -c 'SELECT id FROM public.users FOR NO KEY UPDATE'
+    runtime_sql -c 'SELECT id, employee_code, name, version FROM public.employees'
     denied 'CREATE TABLE public.runtime_ddl_probe (id int)'
     denied 'CREATE TEMP TABLE runtime_temp_probe (id int)'
     denied 'UPDATE public.users SET password_hash = NULL'
+    denied 'UPDATE public.users SET active = false'
     denied 'SELECT * FROM public.employees'
+    denied 'UPDATE public.employees SET user_id = NULL'
+    denied 'UPDATE public.employees SET version = 1'
+    denied 'DELETE FROM public.employees'
     denied 'SELECT * FROM public._prisma_migrations'
     denied 'SELECT metadata FROM public.audit_events'
     denied 'DELETE FROM public.audit_events'

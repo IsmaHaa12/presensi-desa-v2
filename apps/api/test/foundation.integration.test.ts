@@ -38,13 +38,15 @@ afterAll(async () => {
 });
 
 async function createEmployee() {
-  return database.employee.create({
+  const employee = await database.employee.create({
     data: {
       name: 'Synthetic Employee',
       position: 'Test',
       user: { create: { username: `fixture-${randomUUID()}`, passwordHash: syntheticHash, role: 'employee' } },
     },
   });
+  if (employee.userId === null) throw new Error('This fixture requires its linked employee account.');
+  return { ...employee, userId: employee.userId };
 }
 
 function attendanceData(employeeId: bigint) {

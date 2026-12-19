@@ -14,9 +14,10 @@ const publicRoute = Symbol('publicRoute');
 const permissionKey = Symbol('permission');
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-type Permission = 'session:own' | 'mfa:own' | 'dashboard:admin' | 'dashboard:supervisor' | 'dashboard:employee';
+type Permission = 'session:own' | 'mfa:own' | 'dashboard:admin' | 'dashboard:supervisor' | 'dashboard:employee'
+  | 'employees:manage';
 const permissions: Record<Role, readonly Permission[]> = {
-  admin: ['session:own', 'mfa:own', 'dashboard:admin'],
+  admin: ['session:own', 'mfa:own', 'dashboard:admin', 'employees:manage'],
   supervisor: ['session:own', 'dashboard:supervisor'],
   employee: ['session:own', 'dashboard:employee'],
 };
