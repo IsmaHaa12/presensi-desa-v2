@@ -60,4 +60,4 @@ pnpm.cmd audit --prod
 
 The integration suite needs a development PostgreSQL database and permission to create a schema. It deploys the migrations into a uniquely named schema, writes synthetic fixtures through Prisma, runs HTTP tests against an ephemeral port, and drops the test schema at teardown. Run the smoke checks after building, with loopback ports 3000, 4173 and 5173 available.
 
-The initial schema uses ISO weekdays from Monday (1) through Sunday (7) and inclusive schedule effective dates. Leave day rows reference an approved request for the same employee through a composite foreign key. The future leave service must validate that its derived dates fall inside that request and coordinate with attendance writes.
+The leave and attendance modules use Jakarta business dates, ISO weekdays, and the same employee lock. Approved leave days reference their request and employee through a composite foreign key. [Leave API, permissions and lifecycle](docs/leave.md)

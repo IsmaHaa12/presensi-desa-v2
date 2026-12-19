@@ -138,7 +138,9 @@ export class AttendanceService {
     const [closed] = await tx.$queryRaw<{ closed: boolean }[]>`
       SELECT EXISTS (SELECT 1 FROM ${this.db.table('holidays')} WHERE business_date = ${day}::date)
         OR EXISTS (SELECT 1 FROM ${this.db.table('leave_days')}
-          WHERE employee_id = ${employeeId} AND business_date = ${day}::date) AS closed
+          WHERE employee_id = ${employeeId} AND business_date = ${day}::date)
+        OR EXISTS (SELECT 1 FROM ${this.db.table('leave_requests')} WHERE employee_id = ${employeeId}
+          AND status = 'approved' AND ${day}::date BETWEEN start_date AND end_date) AS closed
     `;
     if (closed.closed) {
       throw new ConflictException(attendanceErrors.holiday);

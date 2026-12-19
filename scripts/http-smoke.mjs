@@ -86,7 +86,8 @@ async function verifyRuntimeLogin() {
   const username = 'synthetic-ci-restore';
   const password = randomBytes(24).toString('base64url');
   try {
-+    await db.user.create({ data: { username, passwordHash: await hashPassword(password), role: 'employee' } });
+    await db.user.create({ data: { username, passwordHash: await hashPassword(password), role: 'employee',
+      employee: { create: { name: 'Pegawai Pemulihan Contoh', position: 'Simulasi' } } } });
   } finally {
     await db.$disconnect();
   }
@@ -112,6 +113,12 @@ async function verifyRuntimeLogin() {
   assert.equal(sessionResponseSchema.parse(await login.json()).user.role, 'employee');
   const me = await request(endpoint + 'me', 200, { headers: { cookie: session } });
   assert.equal(sessionResponseSchema.parse(await me.json()).user.username, username);
+  const csrf = await request(endpoint + 'csrf', 200, { headers: { cookie: session } });
+  const proof = csrfResponseSchema.parse(await csrf.json());
+  await request(api + '/api/leave/requests', 201, { method: 'POST', headers: {
+    origin, cookie: session + '; ' + cookie(csrf, '__Host-sipdes-csrf'), 'x-csrf-token': proof.csrfToken,
+    'content-type': 'application/json',
+  }, body: JSON.stringify({ category: 'cuti', startDate: '2042-01-02', endDate: '2042-01-02', reason: 'Simulasi pemulihan' }) });
   await post('logout', {}, session);
   const replay = await request(endpoint + 'me', 401, { headers: { cookie: session } });
   await replay.body?.cancel();
