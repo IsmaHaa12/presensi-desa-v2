@@ -49,11 +49,15 @@ case ${1:-} in
     printf '::add-mask::%s\n' "$POSTGRES_PASSWORD"
     docker run --detach --rm --name "$container" --label "$label=$GITHUB_RUN_ID" \
       --platform linux/amd64 --publish 127.0.0.1:55432:5432 \
-      --tmpfs /var/lib/postgresql/data:rw,size=512m \
+      --user 70:70 --cap-drop ALL --security-opt no-new-privileges \
+      --tmpfs /var/lib/postgresql/data:rw,size=512m,uid=70,gid=70,mode=0700 \
       -e POSTGRES_USER=sipdes -e POSTGRES_DB=sipdes -e POSTGRES_PASSWORD "${POSTGRES_IMAGE:?}"
 
     for attempt in {1..30}; do
       if docker exec "$container" pg_isready -q -h 127.0.0.1 -U sipdes -d sipdes; then
+        [[ $(docker exec "$container" id -u) == 70 ]]
+        [[ -z $(docker exec "$container" find /docker-entrypoint-initdb.d -mindepth 1 -print -quit) ]]
+        echo "PostgreSQL starts as UID 70 with all capabilities dropped and no external init scripts."
         docker exec "$container" postgres --version
         url="postgresql://sipdes:$POSTGRES_PASSWORD@127.0.0.1:55432/sipdes?schema=public"
         printf '::add-mask::%s\n' "$url"

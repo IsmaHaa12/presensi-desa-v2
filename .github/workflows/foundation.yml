@@ -132,10 +132,15 @@ jobs:
             jq -r '[.Results[].Vulnerabilities[]?] | "Image findings: \(length)", (
               group_by(.Severity)[] | "\(.[0].Severity): \(length)")' "$report"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          jq -r '.Results[].Vulnerabilities[]? |
-            [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "")] | @tsv' "$report"
-          jq -e '[.Results[].Vulnerabilities[]? |
-            select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length == 0' "$report"
+          jq -r '.Results[] | .Target as $target | .Vulnerabilities[]? |
+            [$target, .Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "")] | @tsv' "$report"
+          decision="$RUNNER_TEMP/sipdes-supply-chain/image-gate.json"
+          jq --arg image "$POSTGRES_IMAGE" --arg today "$(date -u +%F)" \
+            --slurpfile review .github/postgres-ci-image-review.json \
+            -f .github/postgres-ci-image-gate.jq "$report" > "$decision"
+          jq -r '"Synthetic CI policy: \(.reviewed | length) reviewed, \(.blocking | length) blocking."' \
+            "$decision" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.blocking | length == 0' "$decision"
       - name: Publish supply-chain evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

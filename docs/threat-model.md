@@ -31,3 +31,5 @@ The current review covers the isolated synthetic-data topology. Its additional a
 ## Phase 1.8 CI boundary
 
 Treat pull request code as untrusted. GitHub-hosted jobs use a read-only repository token with checkout credential persistence disabled. Test PostgreSQL credentials are generated for each runner and grant access only to its disposable database. Public job artifacts contain inventories and redacted verification evidence. The database archive is private to the verification step. Review workflow changes and make both checks required before relying on CI to enforce a merge policy. [Foundation gate guide](ci.md)
+
+The CI image starts as the PostgreSQL user, which skips the image's privilege-switch helper. No test calls BusyBox's FTP client. The raw image scan still includes the bundled helper and affected BusyBox packages. The scoped CI review expires and applies only to the pinned digest and recorded advisories. Review the deployed image and startup path separately before admitting real data. [Synthetic CI image review](../.github/postgres-ci-image-review.json)
