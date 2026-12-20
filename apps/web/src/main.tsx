@@ -11,6 +11,7 @@ import { PwaUpdate } from './pwa';
 import { Brand, roleLabels, WorkspaceHeader, WorkspaceNav, WorkspaceOffline } from './workspace';
 import { DashboardOverview } from './dashboard';
 import { EmployeeProfile } from './employee-mobile';
+import { Icon } from './icons';
 import './employee-mobile.css';
 import { PasswordField } from './password-field';
 import './styles.css';
@@ -173,12 +174,16 @@ function App() {
   }
 
   return (
-    <main className="login-layout login-split">
-      <aside className="login-identity">
+    <main className={view.kind === 'mfa' ? 'login-layout login-split' : 'login-layout employee-sign-in'}>
+      {view.kind === 'mfa' ? <aside className="login-identity">
         <Brand />
         <p className="login-purpose">Administrasi dan presensi pegawai desa.</p>
         <p className="environment-label">Lingkungan uji · Data sintetis</p>
-      </aside>
+      </aside> : <div className="sign-in-brand">
+        <Icon name="village" />
+        <strong>SIPDES</strong>
+        <span>Sistem Presensi Desa</span>
+      </div>}
       <section className="login-card" aria-labelledby="login-title">
         {view.kind === 'mfa' ? (
           <MfaVerification stage={view.stage}
@@ -191,15 +196,19 @@ function App() {
         <h1 id="login-title">Masuk ke SIPDES</h1>
         {view.kind === 'loading' ? <p role="status">Memeriksa sesi…</p> : (
           <>
+            <p className="sign-in-intro">Gunakan akun uji yang diberikan administrator.</p>
             {view.kind === 'guest' && view.message && <p role="status" className="notice">{view.message}</p>}
             {message && <p role="alert" className="notice error">{message}</p>}
             <form onSubmit={submit} aria-busy={pending}>
               <label htmlFor="username">Nama pengguna</label>
-              <input id="username" name="username" autoComplete="username" aria-describedby="login-username-hint"
-                required maxLength={128} autoCapitalize="none" spellCheck={false} />
-              <small id="login-username-hint" className="field-hint">Gunakan akun uji dari administrator, misalnya synthetic-pegawai.</small>
+              <div className="sign-in-field">
+                <Icon name="account" />
+                <input id="username" name="username" autoComplete="username" aria-describedby="login-username-hint"
+                  required maxLength={128} autoCapitalize="none" spellCheck={false} />
+              </div>
+              <small id="login-username-hint" className="field-hint">Contoh format akun uji: synthetic-pegawai.</small>
               <PasswordField id="password" label="Kata sandi" busy={pending} maxLength={256}
-                guidance="Gunakan kata sandi akun Anda. Kata sandi baru pegawai harus 16–128 karakter." />
+                leadingIcon="lock" guidance="Kata sandi baru pegawai terdiri dari 16–128 karakter." />
               <button type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
             </form>
           </>
@@ -233,7 +242,9 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
   }, [id, role, onExpired]);
 
   return (
-    <div className="workspace-shell" data-role={role} data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}>
+    <div className="workspace-shell" data-role={role}
+      data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}
+      data-employee-page={role === 'employee' && route !== '/dashboard/employee'}>
       <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
       <WorkspaceHeader role={role} route={route} username={username} pending={pending} onLogout={onLogout} />
       <WorkspaceNav role={role} route={route} />

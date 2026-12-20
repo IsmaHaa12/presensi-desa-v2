@@ -57,22 +57,28 @@ export function EmployeeProfile({ username, pending, onExpired, onLogout, error 
   return <main className="employee-workspace employee-app-page">
     <EmployeePageHeading title="Profil akun" />
     {error && <p role="alert" className="notice error">{error}</p>}
-    <section className="overview-panel employee-profile" aria-labelledby="employee-profile-title">
-      <span className="action-icon employee-profile-mark"><Icon name="account" /></span>
-      <h2 id="employee-profile-title">{identity.kind === 'ready' ? identity.employee.name : username}</h2>
-      <p>Pegawai</p>
-      <dl>
-        <div><dt>Nama pengguna</dt><dd>{username}</dd></div>
-        {identity.kind === 'ready' && <div><dt>Nomor pegawai</dt><dd>{identity.employee.employeeCode}</dd></div>}
-      </dl>
-      {identity.kind === 'loading' && <p role="status">Memuat informasi pegawai…</p>}
-      {identity.kind === 'unavailable' && <>
-        <p role="alert">Informasi pegawai belum dapat dimuat.</p>
-        <button type="button" className="secondary" onClick={() => setRetry((count) => count + 1)}>Coba lagi</button>
-      </>}
-      <button type="button" className="secondary with-icon" onClick={onLogout} disabled={pending}>
+    <div className="employee-profile">
+      <section className="employee-profile-identity" aria-labelledby="employee-profile-title">
+        <span className="employee-profile-mark"><Icon name="account" /></span>
+        <h2 id="employee-profile-title">{identity.kind === 'ready' ? identity.employee.name : username}</h2>
+        <p>Pegawai</p>
+      </section>
+      <section className="employee-profile-details" aria-labelledby="employee-profile-details">
+        <h2 id="employee-profile-details">Informasi akun</h2>
+        <dl>
+          {identity.kind === 'ready' && <div><Icon name="shield" />
+            <dt>Nomor pegawai</dt><dd>{identity.employee.employeeCode}</dd></div>}
+          <div><Icon name="account" /><dt>Nama pengguna</dt><dd>{username}</dd></div>
+        </dl>
+        {identity.kind === 'loading' && <p role="status">Memuat informasi pegawai…</p>}
+        {identity.kind === 'unavailable' && <>
+          <p role="alert">Informasi pegawai belum dapat dimuat.</p>
+          <button type="button" className="secondary" onClick={() => setRetry((count) => count + 1)}>Coba lagi</button>
+        </>}
+      </section>
+      <button type="button" className="secondary with-icon employee-logout" onClick={onLogout} disabled={pending}>
         <Icon name="logout" />{pending ? 'Sedang keluar…' : 'Keluar dari akun'}
       </button>
-    </section>
+    </div>
   </main>;
 }

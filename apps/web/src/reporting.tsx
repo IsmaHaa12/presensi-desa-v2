@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { EmployeePageHeading } from './employee-mobile';
+import { Icon } from './icons';
 import { adminReportQuery, attendanceReport, ownReportQuery, reportStatuses, type AttendanceReport } from '@sipdes/contracts';
 
 const labels: Record<AttendanceReport['days'][number]['status'], string> = {
@@ -8,6 +9,7 @@ const labels: Record<AttendanceReport['days'][number]['status'], string> = {
 };
 const clock = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', dateStyle: 'short' });
+const dayLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full' });
 const showTime = (value: string | null) => value ? clock.format(new Date(value)) : '—';
 
 export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; onExpired: () => void; sessionError: string }) {
@@ -51,6 +53,7 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
   return <main className={admin ? 'employee-workspace leave-workspace' : 'employee-workspace leave-workspace employee-app-page'}>
     {admin ? <h1>Laporan presensi</h1> : <EmployeePageHeading title="Riwayat presensi" description="Pilih periode hingga 31 hari." />}
     <section className="leave-panel" aria-label="Filter laporan">
+      {!admin && <h2>Periode</h2>}
       <form className="leave-filters" aria-busy={busy} onSubmit={(event) => void submit(event)}>
         {admin && <label>Kode pegawai<input name="employeeCode" required maxLength={40} /></label>}
         <label>Tanggal mulai<input type="date" name="from" defaultValue={today.slice(0, 8) + '01'} required /></label>
@@ -60,18 +63,33 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
     </section>
     {(error || sessionError) && <p role="alert" className="notice error">{error || sessionError}</p>}
     {busy && <p role="status">Memuat laporan…</p>}
-    {data && <section className="leave-panel" aria-labelledby="report-person">
-      <h2 id="report-person">{data.employee.name}</h2>
-      <p>{data.employee.employeeCode} · Waktu Jakarta</p>
-      <dl className="report-totals" aria-label="Jumlah hari per status">
-        {reportStatuses.map((status) => <div key={status}><dt>{labels[status]}</dt><dd>{data.counts[status]}</dd></div>)}
-      </dl>
-      <ul className="leave-list" aria-label="Rincian presensi harian">
-        {(admin ? data.days : [...data.days].reverse()).map((day) => <li key={day.date}>
-          <div><time dateTime={day.date}>{day.date}</time><strong className="status-label" data-status={day.status}>{labels[day.status]}</strong></div>
-          <span>Masuk {showTime(day.checkInAt)}</span><span>Pulang {showTime(day.checkOutAt)}</span>
-        </li>)}
-      </ul>
-    </section>}
+    {data && <>
+      <section className="leave-panel" aria-labelledby="report-person">
+        <h2 id="report-person">{data.employee.name}</h2>
+        <p className={admin ? undefined : 'employee-report-identity'}>{data.employee.employeeCode} · Waktu Jakarta</p>
+        <dl className="report-totals" aria-label="Jumlah hari per status">
+          {reportStatuses.map((status) => <div key={status} data-status={status}><dt>{labels[status]}</dt><dd>{data.counts[status]}</dd></div>)}
+        </dl>
+        {admin && <ul className="leave-list" aria-label="Rincian presensi harian">
+          {data.days.map((day) => <li key={day.date}>
+            <div><time dateTime={day.date}>{day.date}</time><strong className="status-label" data-status={day.status}>{labels[day.status]}</strong></div>
+            <span>Masuk {showTime(day.checkInAt)}</span><span>Pulang {showTime(day.checkOutAt)}</span>
+          </li>)}
+        </ul>}
+      </section>
+      {!admin && <section className="employee-report-records" aria-labelledby="employee-report-records">
+        <h2 id="employee-report-records">Catatan kehadiran</h2>
+        <ul aria-label="Rincian presensi harian">
+          {[...data.days].reverse().map((day) => <li key={day.date}>
+            <span className="employee-record-icon" data-status={day.status}><Icon name="calendar" /></span>
+            <div>
+              <time dateTime={day.date}>{dayLabel.format(new Date(day.date + 'T00:00:00Z'))}</time>
+              <strong className="status-label" data-status={day.status}>{labels[day.status]}</strong>
+              <div className="employee-record-times"><span>Masuk <b>{showTime(day.checkInAt)}</b></span><span>Pulang <b>{showTime(day.checkOutAt)}</b></span></div>
+            </div>
+          </li>)}
+        </ul>
+      </section>}
+    </>}
   </main>;
 }

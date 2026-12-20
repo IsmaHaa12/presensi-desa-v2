@@ -1,15 +1,5 @@
 .workspace-shell[data-employee-home="true"] {
-  --employee-navy: #0b203a;
-  --employee-ink: #101e33;
-  --employee-muted: #59697d;
-  --employee-canvas: #f4f6fa;
-  --employee-paper: #fff;
-  --employee-line: #e1e7ef;
-  --employee-focus: #1d62aa;
-  --employee-radius: 1rem;
-  --employee-gutter: clamp(1rem, 4.25vw, 1.45rem);
   --employee-card-lift: 2.4rem;
-  --employee-shadow: 0 5px 13px #101f3619, 0 1px 3px #101f360a;
 }
 .workspace-shell[data-employee-home="true"] .workspace-content { background: var(--employee-canvas); }
 .workspace-shell .dashboard:has(.employee-home) { width: 100%; max-width: none; padding: 0; }
@@ -72,34 +62,3 @@
 .employee-menu li:first-child a { background: var(--employee-navy); color: white; border-color: var(--employee-navy); }
 .employee-menu li:first-child a:hover { background: #183656; border-color: #183656; }
 .employee-home :focus-visible { outline-color: var(--employee-focus); }
-
-@media (max-width: 55rem) {
-  .workspace-shell[data-employee-home="true"] .workspace-header {
-    padding: calc(.85rem + env(safe-area-inset-top)) max(var(--employee-gutter), env(safe-area-inset-right)) .25rem max(var(--employee-gutter), env(safe-area-inset-left));
-    background: var(--employee-navy); color: white; border: 0;
-  }
-  .workspace-shell[data-employee-home="true"] .header-brand img { display: none; }
-  .workspace-shell[data-employee-home="true"] .header-brand strong { font-size: 1.22rem; letter-spacing: .012em; }
-  .workspace-shell[data-employee-home="true"] .header-brand span { font-size: .76rem; margin-top: 0; color: #d9e5f6; }
-  .workspace-shell[data-employee-home="true"] .account-trigger {
-    width: 2.75rem; justify-content: center; padding: 0; border-color: transparent; border-radius: .75rem;
-    background: #203955; color: white;
-  }
-  .workspace-shell[data-employee-home="true"] .account-trigger:hover,
-  .workspace-shell[data-employee-home="true"] .account-trigger[aria-expanded="true"] { background: #315174; }
-  .workspace-shell[data-employee-home="true"] .account-trigger > svg { display: none; }
-  .workspace-shell[data-employee-home="true"] .account-icon { background: transparent; color: white; }
-  .workspace-shell[data-employee-home="true"] .account-trigger:focus-visible { outline-color: #c1e1ff; }
-  .workspace-shell[data-employee-home="true"] .account-panel { color: var(--employee-ink); }
-  .workspace-shell[data-employee-home="true"] .workspace-rail { background: var(--employee-paper); border-color: var(--employee-line); }
-  .workspace-shell[data-employee-home="true"] .workspace-rail a {
-    min-height: 3.5rem; width: min(100%, 6rem); margin-inline: auto; gap: .18rem;
-    color: var(--employee-muted); background: transparent; box-shadow: none;
-  }
-  .workspace-shell[data-employee-home="true"] .workspace-rail a:hover { background: #f0f4fa; color: var(--employee-navy); }
-  .workspace-shell[data-employee-home="true"] .workspace-rail a[aria-current="page"] {
-    background: transparent; color: var(--employee-navy); box-shadow: none; font-weight: 760;
-  }
-  .workspace-shell[data-employee-home="true"] .workspace-rail a[aria-current="page"] svg { fill: currentColor; }
-  .workspace-shell[data-employee-home="true"] .workspace-rail a:focus-visible { outline-color: var(--employee-focus); }
-}

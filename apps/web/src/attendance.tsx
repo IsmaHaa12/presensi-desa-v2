@@ -176,6 +176,12 @@ export function EmployeeAttendance({ onExpired, sessionError }: PageProps) {
     }
   }
 
+  const cameraView = camera && <AttendanceCamera key={camera} mode={camera} onQr={scanned} onPhoto={(image) => {
+    requestKey.current = undefined;
+    setPhoto(image);
+    setCamera(undefined);
+  }} onClose={() => setCamera(undefined)} />;
+
   return <main className="attendance-workspace employee-app-page">
     <EmployeePageHeading title="Presensi pegawai" description="Pindai QR kantor, lalu ambil swafoto." />
     {sessionError && <p role="alert" className="notice error">{sessionError}</p>}
@@ -184,27 +190,25 @@ export function EmployeeAttendance({ onExpired, sessionError }: PageProps) {
       <EventSelect event={event} onChange={(value) => {
         if (value !== event) { setEvent(value); setToken(''); requestKey.current = undefined; }
       }} disabled={busy} />
-      <p className="employee-scan-intro">Pilih masuk atau pulang sesuai QR yang ditampilkan petugas.</p>
-      <form onSubmit={submit} aria-busy={busy}>
+      <form className="employee-attendance-form" onSubmit={submit} aria-busy={busy}>
+        <div className="employee-scan-stage">
+          {camera === 'qr' ? cameraView : <>
+            <Icon name="scan" />
+            <button type="button" disabled={busy} onClick={() => setCamera('qr')}>Pindai QR</button>
+          </>}
+        </div>
         <label htmlFor="attendance-qr-input">Kode QR presensi</label>
-        <div className="attendance-input-row">
-          <input id="attendance-qr-input" autoComplete="off" spellCheck={false} value={token} maxLength={51}
-            disabled={busy} required onChange={(change) => { setToken(change.target.value); requestKey.current = undefined; }} />
-          <button type="button" className="secondary" disabled={busy} onClick={() => setCamera('qr')}>Pindai QR</button>
-        </div>
-        {photo && <PhotoPreview photo={photo} />}
-        <div className="attendance-actions">
-          <button type="button" className="secondary" disabled={busy} onClick={() => setCamera('selfie')}>
+        <input id="attendance-qr-input" autoComplete="off" spellCheck={false} value={token} maxLength={51}
+          disabled={busy} required onChange={(change) => { setToken(change.target.value); requestKey.current = undefined; }} />
+        <div className="employee-selfie">
+          <div className="employee-selfie-heading"><Icon name="camera" /><h3>Swafoto</h3></div>
+          {photo && <PhotoPreview photo={photo} />}
+          {camera === 'selfie' ? cameraView : <button type="button" className="secondary" disabled={busy} onClick={() => setCamera('selfie')}>
             {photo ? 'Ambil ulang swafoto' : 'Buka kamera swafoto'}
-          </button>
-          <button type="submit" disabled={busy || !photo}>{busy ? 'Mengirim…' : 'Kirim presensi'}</button>
+          </button>}
         </div>
+        <button type="submit" disabled={busy || !photo}>{busy ? 'Mengirim…' : 'Kirim presensi'}</button>
       </form>
-      {camera && <AttendanceCamera key={camera} mode={camera} onQr={scanned} onPhoto={(image) => {
-        requestKey.current = undefined;
-        setPhoto(image);
-        setCamera(undefined);
-      }} onClose={() => setCamera(undefined)} />}
       {message && <p role="alert" className="notice error">{message}</p>}
       {receipt && <div role="status" className="notice">
         <strong>Presensi {eventLabels[receipt.event].toLowerCase()} tercatat.</strong>

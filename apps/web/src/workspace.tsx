@@ -62,7 +62,7 @@ export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [expanded]);
   return <header className="workspace-header">
-    <div className="header-brand"><Brand subtitle={route === '/dashboard/employee' ? 'Sistem Presensi Desa' : undefined} /></div>
+    <div className="header-brand"><Brand subtitle={role === 'employee' ? 'Sistem Presensi Desa' : undefined} /></div>
     <div className="workspace-context"><span>Ruang Kerja Desa</span><Icon name="chevron" /><strong>{pageTitle(role, route)}</strong></div>
     <div ref={control} className="account-menu" onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);

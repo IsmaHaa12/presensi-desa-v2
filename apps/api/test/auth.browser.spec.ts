@@ -400,6 +400,14 @@ test('mobile employee scans QR, captures synthetic evidence, and checks in and o
     await expect.poll(() => staff.getByLabel('Kode QR presensi').evaluate((node) =>
       (node as HTMLInputElement).value.startsWith('SIPDES1.'))).toBe(true);
     await staff.getByRole('button', { name: 'Buka kamera swafoto' }).click();
+    const selfie = staff.getByRole('region', { name: 'Kamera swafoto' });
+    await expect(selfie.getByRole('button', { name: 'Ambil foto', exact: true })).toBeEnabled();
+    await selfie.scrollIntoViewIfNeeded();
+    await staff.screenshot({
+      path: join(test.info().project.outputDir, 'workspace-screenshots', 'employee-03-selfie.png'),
+      mask: [staff.getByLabel('Kode QR presensi')],
+      maskColor: '#edf2f8',
+    });
     await staff.getByRole('button', { name: 'Ambil foto', exact: true }).click();
     await expect(staff.getByRole('img', { name: 'Pratinjau swafoto' })).toBeVisible();
     await staff.route('**/api/attendance/events/check_in', async (route) => {
@@ -600,10 +608,18 @@ test('workspace reflows across five widths with keyboard skip navigation and red
 test('employee app fits requested mobile widths and provides all six working destinations', async ({ page }) => {
   const folder = join(test.info().project.outputDir, 'workspace-screenshots');
   const employeeCode = 'EMP-' + 'W'.repeat(32);
+  const widths = [320, 375, 390, 430, 768];
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin);
   await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
   await expect(page.getByLabel('Nama pengguna')).toBeVisible();
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sign-in at ' + width).toBe(true);
+    const passwordToggle = await page.getByRole('button', { name: 'Tampilkan sandi' }).boundingBox();
+    expect(Math.min(passwordToggle?.width ?? 0, passwordToggle?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(folder, 'employee-01-login.png') });
   await attendanceEmployee(page, employeeCode);
 
@@ -634,20 +650,29 @@ test('employee app fits requested mobile widths and provides all six working des
     }
     if (path === '/profil') await expect(page.getByText('Nomor pegawai', { exact: true })).toBeVisible();
 
-    for (const width of [320, 375, 390, 430, 768]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
       const viewport = await page.locator('#workspace-main').evaluate((content) => {
         const nav = document.querySelector('.workspace-rail')!;
+        const touchTarget = (element: Element) => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.width >= 44 && bounds.height >= 44;
+        };
         return {
           fits: content.scrollWidth <= content.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
           separated: content.getBoundingClientRect().bottom <= nav.getBoundingClientRect().top + 1,
-          navLinks: Array.from(nav.querySelectorAll('a')).filter((link) => link.getBoundingClientRect().height >= 44).length,
+          navLinks: Array.from(nav.querySelectorAll('a')).filter(touchTarget).length,
+          controls: Array.from(content.querySelectorAll('.employee-back, .employee-app-page button')).every(touchTarget),
         };
       });
-      expect(viewport, path + ' at ' + width).toEqual({ fits: true, separated: true, navLinks: 2 });
+      expect(viewport, path + ' at ' + width).toEqual({ fits: true, separated: true, navLinks: 2, controls: true });
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: join(folder, 'employee-' + file + '.png') });
+    if (path === '') {
+      // Use the wide number for the home regression and a representative number for the screen captures.
+      await db!.employee.update({ where: { employeeCode }, data: { employeeCode: 'SIM-PEGAWAI-01' } });
+    }
   }
   await page.getByRole('button', { name: 'Keluar dari akun' }).click();
   await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();

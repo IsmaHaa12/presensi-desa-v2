@@ -5,6 +5,7 @@ import {
 } from '@sipdes/contracts';
 import { AuthRequestError, csrfToken } from './auth-api';
 import { EmployeePageHeading } from './employee-mobile';
+import { Icon } from './icons';
 import './leave.css';
 
 const labels: Record<string, string> = {
@@ -45,7 +46,7 @@ function CreateForm({ busy, submit }: { busy: boolean; submit: (form: HTMLFormEl
         <label>Tanggal selesai<input required type="date" name="endDate" /></label></div>
       <label>Alasan<textarea required name="reason" maxLength={500} rows={3} aria-describedby="leave-privacy" /></label>
       <small id="leave-privacy">Gunakan keterangan singkat. Jangan masukkan diagnosis atau informasi medis.</small>
-      <button disabled={busy}>Kirim pengajuan</button>
+      <button className="with-icon" disabled={busy}><Icon name="calendar" />Kirim pengajuan</button>
     </form></section>;
 }
 
@@ -144,7 +145,7 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
     });
   }
   return <main className={admin ? 'employee-workspace leave-workspace' : 'employee-workspace leave-workspace employee-app-page'}>
-    {admin ? <h1>Daftar pengajuan izin</h1> : <EmployeePageHeading title="Pengajuan izin" description="Ajukan izin dan lihat keputusan." />}
+    {admin ? <h1>Daftar pengajuan izin</h1> : <EmployeePageHeading title="Pengajuan izin" />}
     {(error || sessionError) && <p role="alert" className="notice error">{error || sessionError}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!admin && <CreateForm busy={busy} submit={create} />}
@@ -157,8 +158,9 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
         <label>Jenis izin<select name="category"><option value="">Semua jenis</option>{leaveCategories.map((v) =>
           <option key={v} value={v}>{labels[v]}</option>)}</select></label><button>Terapkan</button>
       </form>}
-      {loading ? <p role="status">Memuat pengajuan…</p> : items.length ? <ul className="leave-list">
-        {items.map((r) => <li key={r.id}><div><strong>{admin ? r.name : labels[r.category] ?? r.category}</strong>
+      {loading ? <p role="status">Memuat pengajuan…</p> : items.length ? <ul className={admin ? 'leave-list' : 'leave-list employee-leave-list'}>
+        {items.map((r) => <li key={r.id}>{!admin && <span className="employee-record-icon" data-status={r.status}><Icon name="calendar" /></span>}
+          <div><strong>{admin ? r.name : labels[r.category] ?? r.category}</strong>
           <span>{admin && (labels[r.category] ?? r.category) + ' · '}{r.startDate} — {r.endDate}</span></div>
           <span className="status-label" data-status={r.status}>{labels[r.status]}</span><button className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + r.id}
             onClick={(event) => {
@@ -167,9 +169,9 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
               void run(async () => setDetail(leaveDetail.parse(await request(base + '/' + r.id))));
             }}>Detail</button></li>)}
       </ul> : !error && <p>Belum ada pengajuan yang sesuai.</p>}
-      <nav className="leave-actions" aria-label="Halaman pengajuan"><button className="secondary" disabled={loading || page === 1}
+      {(admin || page > 1 || next) && <nav className="leave-actions" aria-label="Halaman pengajuan"><button className="secondary" disabled={loading || page === 1}
         onClick={() => setPage(page - 1)}>Sebelumnya</button><span>Halaman {page}</span>
-        <button className="secondary" disabled={loading || !next} onClick={() => setPage(page + 1)}>Berikutnya</button></nav>
+        <button className="secondary" disabled={loading || !next} onClick={() => setPage(page + 1)}>Berikutnya</button></nav>}
     </section>
     {detail && <Detail data={detail} busy={busy} admin={admin} opener={detailOpener.current} close={() => setDetail(undefined)} decide={decide} />}
   </main>;
