@@ -1,0 +1,3 @@
+# Public offline assets must retain the bytes pinned by the service worker.
+/apps/web/public/pwa/offline.css text eol=lf
+/apps/web/public/pwa/offline.html text eol=lf

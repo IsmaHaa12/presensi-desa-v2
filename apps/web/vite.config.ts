@@ -17,7 +17,8 @@ const localServer = {
 
 const contentPolicy = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'",
-  "img-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
+  "img-src 'self'", "font-src 'self'", "worker-src 'self'", "manifest-src 'self'",
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 
 export default defineConfig({
@@ -43,6 +44,10 @@ export default defineConfig({
   preview: {
     ...localServer,
     port: 4173,
-    headers: { ...localServer.headers, 'Content-Security-Policy': `${contentPolicy}; frame-ancestors 'none'` },
+    headers: {
+      ...localServer.headers,
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': `${contentPolicy}; frame-ancestors 'none'`,
+    },
   },
 });

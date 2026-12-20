@@ -4,6 +4,9 @@ import {
   type LeaveDetail, type LeaveSummary,
 } from '@sipdes/contracts';
 import { AuthRequestError, csrfToken } from './auth-api';
+import { EmployeePageHeading } from './employee-mobile';
+import { Icon } from './icons';
+import { AdminPageHeading } from './workspace';
 import './leave.css';
 
 const labels: Record<string, string> = {
@@ -11,6 +14,13 @@ const labels: Record<string, string> = {
   pending: 'Menunggu', approved: 'Disetujui', rejected: 'Ditolak', cancelled: 'Dibatalkan',
 };
 const actions = { approve: 'Setujui', reject: 'Tolak', revoke: 'Cabut persetujuan', cancel: 'Batalkan pengajuan' } as const;
+const adminStatus = (status: LeaveSummary['status']) => status === 'cancelled' ? 'Dibatalkan / dicabut' : labels[status];
+const leaveDateLabel = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' });
+function LeavePeriod({ startDate, endDate }: Pick<LeaveSummary, 'startDate' | 'endDate'>) {
+  const label = (date: string) => leaveDateLabel.format(new Date(date + 'T00:00:00Z'));
+  return <><time dateTime={startDate}>{label(startDate)}</time>
+    {startDate !== endDate && <> – <time dateTime={endDate}>{label(endDate)}</time></>}</>;
+}
 type Action = keyof typeof actions;
 class LeaveError extends AuthRequestError {
   constructor(status: number, readonly text: string) { super(status); }
@@ -32,6 +42,10 @@ async function request(path: string, body?: unknown, signal?: AbortSignal) {
   return response.json() as Promise<unknown>;
 }
 
+export async function readLeavePage(path: string, signal: AbortSignal) {
+  return leavePage.parse(await request(path, undefined, signal));
+}
+
 function CreateForm({ busy, submit }: { busy: boolean; submit: (form: HTMLFormElement) => void }) {
   return <section className="leave-panel" aria-labelledby="form-title"><h2 id="form-title">Form pengajuan izin</h2>
     <form onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
@@ -40,7 +54,7 @@ function CreateForm({ busy, submit }: { busy: boolean; submit: (form: HTMLFormEl
         <label>Tanggal selesai<input required type="date" name="endDate" /></label></div>
       <label>Alasan<textarea required name="reason" maxLength={500} rows={3} aria-describedby="leave-privacy" /></label>
       <small id="leave-privacy">Gunakan keterangan singkat. Jangan masukkan diagnosis atau informasi medis.</small>
-      <button disabled={busy}>Kirim pengajuan</button>
+      <button className="with-icon" disabled={busy}><Icon name="calendar" />Kirim pengajuan</button>
     </form></section>;
 }
 
@@ -64,7 +78,7 @@ function Detail({ data, admin, busy, opener, decide, close }: { data: LeaveDetai
   }}>
     <h2 id="detail-title">Detail pengajuan</h2><p>{data.name} · {data.employeeCode}</p>
     <dl><dt>Jenis izin</dt><dd>{labels[data.category] ?? data.category}</dd><dt>Periode</dt><dd>{data.startDate} — {data.endDate}</dd>
-      <dt>Status</dt><dd>{labels[data.status]}</dd><dt>Alasan</dt><dd>{data.reason}</dd>
+      <dt>Status</dt><dd>{admin && data.revokedAt ? 'Dicabut' : labels[data.status]}</dd><dt>Alasan</dt><dd>{data.reason}</dd>
       {data.decisionReason && <><dt>Alasan keputusan</dt><dd>{data.decisionReason}</dd></>}
       {data.days.length > 0 && <><dt>Hari kerja disetujui</dt><dd>{data.days.join(', ')}</dd></>}
       {data.revokedWorkdays.length > 0 && <><dt>Hari kerja yang dicabut</dt><dd>{data.revokedWorkdays.join(', ')}</dd></>}</dl>
@@ -101,9 +115,9 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setItems([]); setNext(false);
-    request(base + '?page=' + page + filters, undefined, controller.signal).then((data) => {
+    readLeavePage(base + '?page=' + page + filters, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      const result = leavePage.parse(data); setItems(result.items); setNext(result.hasNext);
+      setItems(result.items); setNext(result.hasNext);
     }).catch((e: unknown) => { if (!controller.signal.aborted) failed(e); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -138,8 +152,13 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
       setDetail(undefined); setNotice('Status pengajuan diperbarui.'); refresh((v) => v + 1);
     });
   }
-  return <main className="employee-workspace leave-workspace">
-    <h1>{admin ? 'Daftar pengajuan izin' : 'Pengajuan izin'}</h1>
+  function showDetail(id: string, opener: HTMLButtonElement) {
+    if (pending.current) return;
+    detailOpener.current = opener;
+    void run(async () => setDetail(leaveDetail.parse(await request(base + '/' + id))));
+  }
+  return <main className={admin ? 'employee-workspace leave-workspace admin-page' : 'employee-workspace leave-workspace employee-app-page'}>
+    {admin ? <AdminPageHeading title="Daftar pengajuan izin" /> : <EmployeePageHeading title="Pengajuan izin" />}
     {(error || sessionError) && <p role="alert" className="notice error">{error || sessionError}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!admin && <CreateForm busy={busy} submit={create} />}
@@ -148,23 +167,33 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
       {admin && <form className="leave-filters" onSubmit={filter}>
         <label>Cari pegawai<input name="q" type="search" maxLength={80} placeholder="Nama atau kode pegawai" /></label>
         <label><span id="izin-status">Status</span><select aria-labelledby="izin-status" name="status"><option value="">Semua status</option>{leaveStatuses.map((v) =>
-          <option key={v} value={v}>{labels[v]}</option>)}</select></label>
+          <option key={v} value={v}>{adminStatus(v)}</option>)}</select></label>
         <label>Jenis izin<select name="category"><option value="">Semua jenis</option>{leaveCategories.map((v) =>
           <option key={v} value={v}>{labels[v]}</option>)}</select></label><button>Terapkan</button>
       </form>}
-      {loading ? <p role="status">Memuat pengajuan…</p> : items.length ? <ul className="leave-list">
-        {items.map((r) => <li key={r.id}><div><strong>{admin ? r.name : labels[r.category] ?? r.category}</strong>
-          <span>{admin && (labels[r.category] ?? r.category) + ' · '}{r.startDate} — {r.endDate}</span></div>
-          <span>{labels[r.status]}</span><button className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + r.id}
-            onClick={(event) => {
-              if (pending.current) return;
-              detailOpener.current = event.currentTarget;
-              void run(async () => setDetail(leaveDetail.parse(await request(base + '/' + r.id))));
-            }}>Detail</button></li>)}
-      </ul> : !error && <p>Belum ada pengajuan yang sesuai.</p>}
-      <nav className="leave-actions" aria-label="Halaman pengajuan"><button className="secondary" disabled={loading || page === 1}
+      {loading ? <p role="status">Memuat pengajuan…</p> : items.length > 0 ? (admin
+        ? <table className="admin-data-table admin-leave-table" aria-label="Pengajuan izin pegawai">
+          <thead><tr><th scope="col">Pegawai</th><th scope="col" className="admin-leave-period">Periode izin</th>
+            <th scope="col">Status</th><th scope="col">Tindakan</th></tr></thead>
+          <tbody>{items.map((request) => <tr key={request.id}>
+            <th scope="row"><strong>{request.name}</strong><small>{request.employeeCode}</small>
+              <small className="admin-leave-period-mobile">{labels[request.category] ?? request.category} · <LeavePeriod {...request} /></small></th>
+            <td className="admin-leave-period">{labels[request.category] ?? request.category}<small><LeavePeriod {...request} /></small></td>
+            <td><span className="status-label" data-status={request.status}>{adminStatus(request.status)}</span></td>
+            <td><button type="button" className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + request.id}
+              onClick={(event) => showDetail(request.id, event.currentTarget)}>Detail</button></td>
+          </tr>)}</tbody>
+        </table>
+        : <ul className="leave-list employee-leave-list">
+        {items.map((r) => <li key={r.id}><span className="employee-record-icon" data-status={r.status}><Icon name="calendar" /></span>
+          <div><strong>{labels[r.category] ?? r.category}</strong>
+          <span>{r.startDate} — {r.endDate}</span></div>
+          <span className="status-label" data-status={r.status}>{labels[r.status]}</span><button className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + r.id}
+            onClick={(event) => showDetail(r.id, event.currentTarget)}>Detail</button></li>)}
+      </ul>) : !error && <p>Belum ada pengajuan yang sesuai.</p>}
+      {(admin || page > 1 || next) && <nav className="leave-actions" aria-label="Halaman pengajuan"><button className="secondary" disabled={loading || page === 1}
         onClick={() => setPage(page - 1)}>Sebelumnya</button><span>Halaman {page}</span>
-        <button className="secondary" disabled={loading || !next} onClick={() => setPage(page + 1)}>Berikutnya</button></nav>
+        <button className="secondary" disabled={loading || !next} onClick={() => setPage(page + 1)}>Berikutnya</button></nav>}
     </section>
     {detail && <Detail data={detail} busy={busy} admin={admin} opener={detailOpener.current} close={() => setDetail(undefined)} decide={decide} />}
   </main>;

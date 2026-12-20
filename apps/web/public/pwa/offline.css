@@ -1,0 +1,7 @@
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem; background: #f3f5f8; color: #14283f; font: 1rem/1.55 system-ui, sans-serif; }
+main { width: min(100%, 31rem); background: white; padding: clamp(1.25rem, 6vw, 3rem); border: 1px solid #d3dce6; border-top: 4px solid #147659; border-radius: .4rem; }
+img { border-radius: .4rem; }
+h1 { line-height: 1.15; }
+a { display: inline-block; padding: .65rem 1rem; border-radius: .3rem; background: #14283f; color: white; font-weight: 650; }
+a:focus-visible { outline: 3px solid #1c63ad; outline-offset: 4px; }

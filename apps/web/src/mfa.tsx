@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { MfaProof, MfaStage, SessionResponse } from '@sipdes/contracts';
 import { AuthRequestError, beginMfaEnrollment, revokeMfa, verifyMfa } from './auth-api';
+import { PasswordField } from './password-field';
 
 function errorText(error: unknown) {
   if (error instanceof AuthRequestError && error.status === 429) {
@@ -42,17 +43,24 @@ export function MfaVerification({ stage, onComplete, onCancel }: {
   }
 
   const enrolling = stage === 'enrollment' && !secret;
-  const label = enrolling ? 'Kode aktivasi MFA' : method === 'totp' ? 'Kode autentikator' : 'Kode pemulihan';
+  const numeric = !enrolling && method === 'totp';
+  const label = enrolling ? 'Kode aktivasi MFA' : numeric ? 'Kode autentikator' : 'Kode pemulihan';
+  const instructions = enrolling ? 'Masukkan kode aktivasi dari administrator untuk menyiapkan autentikator.'
+    : numeric ? 'Masukkan 6 angka terbaru dari aplikasi autentikator.'
+    : 'Masukkan salah satu kode pemulihan yang belum digunakan.';
   return (
     <>
       <h1 id="login-title">{stage === 'enrollment' ? 'Aktifkan MFA' : 'Verifikasi MFA'}</h1>
-      {secret && <p>Tambahkan kunci ini ke aplikasi autentikator.<br /><code className="secret">{secret}</code></p>}
+      {secret && <p>Tambahkan kunci ini secara manual di aplikasi autentikator. Simpan kunci untuk Anda sendiri.
+        <code className="secret">{secret}</code></p>}
       {error && <p role="alert" className="notice error">{error}</p>}
       <form onSubmit={submit} aria-busy={busy}>
         <label htmlFor="mfa-code">{label}</label>
-        <input id="mfa-code" name="code" autoComplete={enrolling ? 'off' : 'one-time-code'}
-          autoCapitalize="none" inputMode={!enrolling && method === 'totp' ? 'numeric' : 'text'}
-          required maxLength={enrolling ? 43 : method === 'totp' ? 6 : 22} />
+        <input key={label} id="mfa-code" name="code" className="otp-input" aria-describedby="mfa-code-hint"
+          autoComplete={numeric ? 'one-time-code' : 'off'} autoCapitalize="none" spellCheck={false}
+          inputMode={numeric ? 'numeric' : 'text'} pattern={numeric ? '[0-9]{6}' : undefined}
+          required maxLength={enrolling ? 43 : numeric ? 6 : 22} />
+        <small id="mfa-code-hint" className="field-hint">{instructions}</small>
         <button type="submit" disabled={busy}>{enrolling ? 'Siapkan MFA' : 'Verifikasi'}</button>
         {stage === 'mfa' && <button type="button" className="secondary" disabled={busy}
           onClick={() => setMethod((current) => current === 'totp' ? 'recovery' : 'totp')}>
@@ -67,17 +75,19 @@ export function MfaVerification({ stage, onComplete, onCancel }: {
 export function MfaRevocation({ onRevoked }: { onRevoked: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [method, setMethod] = useState<MfaProof['method']>('totp');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const fields = new FormData(event.currentTarget);
     event.currentTarget.reset();
-    const method = fields.get('method') === 'recovery' ? 'recovery' : 'totp';
+    const submittedMethod = method;
+    setMethod('totp');
     setBusy(true);
     setError('');
     try {
-      await revokeMfa(String(fields.get('password') ?? ''), { method, code: String(fields.get('code') ?? '').trim() });
+      await revokeMfa(String(fields.get('password') ?? ''), { method: submittedMethod, code: String(fields.get('code') ?? '').trim() });
       onRevoked();
     } catch (failure) {
       setError(errorText(failure));
@@ -91,12 +101,20 @@ export function MfaRevocation({ onRevoked }: { onRevoked: () => void }) {
     <p>Pencabutan mengakhiri semua sesi. Anda memerlukan kode aktivasi baru untuk masuk kembali.</p>
     {error && <p role="alert" className="notice error">{error}</p>}
     <form onSubmit={submit} aria-busy={busy}>
-      <label htmlFor="revoke-password">Kata sandi saat ini</label>
-      <input id="revoke-password" type="password" name="password" autoComplete="current-password" maxLength={256} required />
+      <PasswordField id="revoke-password" label="Kata sandi saat ini" busy={busy} maxLength={256}
+        guidance="Masukkan kata sandi akun administrator Anda." />
       <label htmlFor="revoke-method">Metode verifikasi</label>
-      <select id="revoke-method" name="method"><option value="totp">Autentikator</option><option value="recovery">Kode pemulihan</option></select>
+      <select id="revoke-method" name="method" value={method} onChange={(event) =>
+        setMethod(event.target.value === 'recovery' ? 'recovery' : 'totp')}>
+        <option value="totp">Autentikator</option><option value="recovery">Kode pemulihan</option>
+      </select>
       <label htmlFor="revoke-code">Kode verifikasi</label>
-      <input id="revoke-code" name="code" autoComplete="one-time-code" autoCapitalize="none" maxLength={22} required />
+      <input key={method} id="revoke-code" name="code" className="otp-input" aria-describedby="revoke-code-hint"
+        autoComplete={method === 'totp' ? 'one-time-code' : 'off'} autoCapitalize="none"
+        inputMode={method === 'totp' ? 'numeric' : 'text'} pattern={method === 'totp' ? '[0-9]{6}' : undefined}
+        maxLength={method === 'totp' ? 6 : 22} required />
+      <small id="revoke-code-hint" className="field-hint">{method === 'totp'
+        ? 'Masukkan 6 angka terbaru dari aplikasi autentikator.' : 'Gunakan kode pemulihan yang belum dipakai.'}</small>
       <button type="submit" disabled={busy}>Konfirmasi pencabutan</button>
     </form>
   </details>;

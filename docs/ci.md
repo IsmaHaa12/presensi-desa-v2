@@ -27,6 +27,8 @@ The restore check creates one custom-format logical archive after the runtime-ro
 
 - The **leave-interface-screenshots** artifact contains the desktop approval confirmation and mobile history from the Chromium workflow. The runtime login smoke submits a synthetic leave request. After restore, CI checks the pending request and its creation audit event, then compares the source and restored logical dumps.
 
+- The **workspace-interface-screenshots** artifact contains the synthetic administrator dashboard and mobile attendance workspace. Chromium also verifies installability, cache isolation, logout and the waiting worker lifecycle.
+
 ## Security control matrix
 
 | Control | Gate evidence | Remaining review |
