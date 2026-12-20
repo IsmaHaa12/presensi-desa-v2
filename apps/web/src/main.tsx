@@ -8,7 +8,9 @@ import { LeaveManagement } from './leave';
 import { Reporting } from './reporting';
 import { MfaRevocation, MfaVerification } from './mfa';
 import { PwaUpdate } from './pwa';
-import { Brand, roleLabels, WorkspaceNav, WorkspaceOffline, workspaceLinks } from './workspace';
+import { Brand, roleLabels, WorkspaceHeader, WorkspaceNav, WorkspaceOffline } from './workspace';
+import { DashboardOverview } from './dashboard';
+import { PasswordField } from './password-field';
 import './styles.css';
 
 
@@ -189,9 +191,11 @@ function App() {
             {message && <p role="alert" className="notice error">{message}</p>}
             <form onSubmit={submit} aria-busy={pending}>
               <label htmlFor="username">Nama pengguna</label>
-              <input id="username" name="username" autoComplete="username" required maxLength={128} autoCapitalize="none" />
-              <label htmlFor="password">Kata sandi</label>
-              <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={256} />
+              <input id="username" name="username" autoComplete="username" aria-describedby="login-username-hint"
+                required maxLength={128} autoCapitalize="none" spellCheck={false} />
+              <small id="login-username-hint" className="field-hint">Gunakan akun uji dari administrator, misalnya synthetic-pegawai.</small>
+              <PasswordField id="password" label="Kata sandi" busy={pending} maxLength={256}
+                guidance="Gunakan kata sandi akun Anda. Kata sandi baru pegawai harus 16–128 karakter." />
               <button type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
             </form>
           </>
@@ -227,9 +231,9 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
   return (
     <div className="workspace-shell">
       <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
-      <WorkspaceNav role={role} route={route} pending={pending} onLogout={onLogout} />
+      <WorkspaceHeader role={role} route={route} username={username} pending={pending} onLogout={onLogout} />
+      <WorkspaceNav role={role} route={route} />
       <div className="workspace-content" id="workspace-main" tabIndex={-1}>
-        <div className="workspace-account"><strong>{roleLabels[role]}</strong><span>Lingkungan uji</span></div>
       {route === employeeRoute && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
         : route === qrRoute && access === 'ready' ? <AdminAttendance onExpired={onExpired} sessionError={error} />
         : route === attendanceRoute && access === 'ready' ? <EmployeeAttendance onExpired={onExpired} sessionError={error} />
@@ -240,25 +244,19 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
         {access === 'loading' && <p role="status">Memuat dasbor…</p>}
         {access === 'unavailable' && <p role="alert">Dasbor tidak dapat dibuka.</p>}
         {access === 'ready' && (
-          <section className="dashboard-card" aria-labelledby="dashboard-title">
-            <h1 id="dashboard-title">Dasbor {roleLabels[role]}</h1>
-            <p className="workspace-intro">Anda masuk sebagai <strong>{username}</strong>.</p>
-            {access === 'ready' && workspaceLinks[role].length > 0 && <section aria-labelledby="tasks-title">
-              <h2 id="tasks-title">Akses layanan</h2>
-              <ul className="workspace-tasks">
-                {workspaceLinks[role].map(({ href, action, description }) => <li key={href}>
-                  <a href={href}>{action}<span aria-hidden="true">↗</span></a><p>{description}</p>
-                </li>)}
-              </ul>
-            </section>}
-            {recoveryCodes && <section aria-label="Kode pemulihan MFA">
+          <>
+            <DashboardOverview role={role} username={username} onExpired={onExpired} />
+            {recoveryCodes && <section className="overview-panel security-settings" aria-label="Kode pemulihan MFA">
               <h2>Kode pemulihan MFA</h2>
               <p>Simpan kode ini secara aman. Setiap kode hanya dapat digunakan sekali.</p>
               <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
               <button type="button" onClick={onDismissCodes}>Tutup kode</button>
             </section>}
-            {role === 'admin' && <MfaRevocation onRevoked={onMfaRevoked} />}
-          </section>
+            {role === 'admin' && <section className="overview-panel security-settings" aria-labelledby="security-title">
+              <h2 id="security-title">Keamanan akun</h2>
+              <MfaRevocation onRevoked={onMfaRevoked} />
+            </section>}
+          </>
         )}
       </main>}
       </div>

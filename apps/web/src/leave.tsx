@@ -32,6 +32,10 @@ async function request(path: string, body?: unknown, signal?: AbortSignal) {
   return response.json() as Promise<unknown>;
 }
 
+export async function readLeavePage(path: string, signal: AbortSignal) {
+  return leavePage.parse(await request(path, undefined, signal));
+}
+
 function CreateForm({ busy, submit }: { busy: boolean; submit: (form: HTMLFormElement) => void }) {
   return <section className="leave-panel" aria-labelledby="form-title"><h2 id="form-title">Form pengajuan izin</h2>
     <form onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
@@ -101,9 +105,9 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setItems([]); setNext(false);
-    request(base + '?page=' + page + filters, undefined, controller.signal).then((data) => {
+    readLeavePage(base + '?page=' + page + filters, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      const result = leavePage.parse(data); setItems(result.items); setNext(result.hasNext);
+      setItems(result.items); setNext(result.hasNext);
     }).catch((e: unknown) => { if (!controller.signal.aborted) failed(e); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();

@@ -1,6 +1,10 @@
 # SIPDES V2 workspace and PWA
 
-The workspace uses navy for navigation, white for work surfaces and emerald for selection and confirmed states. A civic-building mark identifies SIPDES on the sign-in screen, in the workspace and on installed application icons. Role-specific navigation uses a side rail on desktop and a wrapping menu on smaller screens. The CSS shares tokens, button and form styles, status colors, visible focus and reduced-motion rules across authentication, MFA, employee details, QR attendance, leave and reporting. A skip link moves keyboard focus to the workspace content. The API still enforces permissions.
+The workspace uses navy for the desktop navigation rail, neutral work surfaces and emerald for primary actions and confirmed states. A civic-building mark identifies SIPDES on sign-in and installed application icons. On smaller screens, a compact account header and role-aware bottom tabs sit outside the scrollable content area. The tab bar reserves space for the device safe area. A skip link moves keyboard focus to the content, and Escape closes the account disclosure and returns focus.
+
+The employee dashboard promotes attendance and reads today's record and recent activity from the existing authorized attendance history endpoint. An empty result means no recorded entry, and a failed request displays a separate error state. The administrator dashboard shows a preview of up to three requests from the authorized pending-leave queue. The supervisor dashboard explains the current access limits. The interface generates no operational statistics and does not change API permissions.
+
+Authentication uses an accessible password reveal control, linked field guidance and a single six-digit numeric TOTP input with paste and one-time-code autofill support. Enrollment still uses manual key entry in the authenticator. The UI makes no external font, icon, or MFA enrollment QR requests.
 
 ## Install and offline behavior
 

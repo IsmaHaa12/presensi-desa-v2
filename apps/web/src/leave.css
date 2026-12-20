@@ -11,6 +11,7 @@
 .leave-list li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 1rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid var(--line); }
 .leave-list div { display: grid; gap: .35rem; }
 .leave-dialog { width: min(30rem, 92vw); max-height: 85vh; margin: auto; color: var(--ink); }
+.leave-dialog { box-shadow: var(--surface-shadow); }
 .leave-dialog::backdrop { background: var(--backdrop); }
 .leave-dialog dt { font-weight: 650; }
 .leave-dialog dd { margin: .2rem 0 .75rem; overflow-wrap: anywhere; }

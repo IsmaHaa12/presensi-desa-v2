@@ -114,16 +114,35 @@ async function signIn(page: Page, username: string, secret = password) {
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
 }
 
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Menu akun' }).click();
+  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+}
+
 test('administrator logs in, reloads, and logs out through the same-origin browser app', async ({ page }) => {
   await page.goto(origin);
-  await signIn(page, admin);
+  await expect(page.getByLabel('Nama pengguna')).toBeVisible();
+  await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'masuk-desktop.png') });
+  await page.getByLabel('Nama pengguna').fill(admin);
+  const passwordInput = page.getByLabel('Kata sandi', { exact: true });
+  await passwordInput.fill(password);
+  await page.getByRole('button', { name: 'Tampilkan sandi' }).press('Enter');
+  await expect(passwordInput).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Sembunyikan sandi' }).press('Enter');
+  await expect(passwordInput).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Aktifkan MFA' })).toBeVisible();
   expect((await page.request.get(`${origin}/api/auth/dashboard/admin`)).status()).toBe(401);
   await page.getByLabel('Kode aktivasi MFA').fill(adminGrant);
   await page.getByRole('button', { name: 'Siapkan MFA' }).click();
   const enrollmentKey = await page.locator('code.secret').textContent();
   expect(typeof enrollmentKey === 'string' && enrollmentKey.length > 0).toBe(true);
-  await page.getByLabel('Kode autentikator').fill(generateSync({ secret: enrollmentKey! }));
+  const otp = page.getByLabel('Kode autentikator');
+  await expect(otp).toHaveAttribute('inputmode', 'numeric');
+  await expect(otp).toHaveAccessibleDescription('Masukkan 6 angka terbaru dari aplikasi autentikator.');
+  await otp.fill('12345');
+  expect(await otp.evaluate((node: HTMLInputElement) => node.validity.patternMismatch)).toBe(true);
+  await otp.fill(generateSync({ secret: enrollmentKey! }));
   await page.getByRole('button', { name: 'Verifikasi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Kode pemulihan MFA' }).getByRole('listitem')).toHaveCount(8);
@@ -137,7 +156,13 @@ test('administrator logs in, reloads, and logs out through the same-origin brows
   expect(storage).toEqual({ local: 0, session: 0, visibleCookies: '' });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
-  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+  const account = page.getByRole('button', { name: 'Menu akun' });
+  await account.press('Enter');
+  await expect(page.getByRole('button', { name: 'Keluar', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Keluar', exact: true }).press('Escape');
+  await expect(account).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Keluar', exact: true })).toBeHidden();
+  await signOut(page);
   await expect(page.getByLabel('Nama pengguna')).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Anda telah keluar.');
   await expect(page).toHaveURL(/\/masuk$/);
@@ -405,6 +430,10 @@ test('mobile employee scans QR, captures synthetic evidence, and checks in and o
     await staff.screenshot({
       path: join(test.info().project.outputDir, 'attendance-screenshots', 'presensi-pegawai.png'), fullPage: true,
     });
+    await staff.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+    await expect(staff.getByRole('region', { name: 'Presensi hari ini' }).getByText('Pulang', { exact: true })).toBeVisible();
+    await expect(staff.getByRole('region', { name: 'Aktivitas terbaru' })).toContainText('Masuk dan pulang tercatat');
+    await staff.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'pegawai-ringkasan-ponsel.png') });
     await page.getByRole('button', { name: 'Cabut QR' }).click();
   } finally { await device.close(); }
 });
@@ -450,6 +479,7 @@ test('mobile employee submits and reads the decision of an MFA administrator on 
     await fillLeave(staff, '2042-02-04');
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAdministrator(page);
+    await expect(page.getByRole('region', { name: 'Izin menunggu keputusan' })).toContainText('Pegawai Izin Contoh');
     await page.getByRole('link', { name: 'Pengajuan izin', exact: true }).click();
     await page.getByLabel('Cari pegawai').fill('Pegawai Izin Contoh');
     await page.getByLabel('Status', { exact: true }).selectOption('pending');
@@ -497,6 +527,19 @@ test('workspace reflows across five widths with keyboard skip navigation and red
   await page.setViewportSize({ width: 1366, height: 900 });
   await signInAdministrator(page);
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Izin menunggu keputusan' }).getByRole('status')).toHaveCount(0);
+  const contrast = (selector: string) => page.locator(selector).evaluate((element) => {
+    const css = getComputedStyle(element);
+    const luminance = (value: string) => (value.match(/\d+/g) ?? []).slice(0, 3)
+      .reduce((total, channel, index) => {
+        const v = Number(channel) / 255;
+        return total + [0.2126, 0.7152, 0.0722][index] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      }, 0);
+    const colors = [luminance(css.color), luminance(css.backgroundColor)];
+    return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05);
+  });
+  expect(await contrast('.action-link')).toBeGreaterThanOrEqual(4.5);
+  expect(await contrast('.workspace-rail a[aria-current="page"]')).toBeGreaterThanOrEqual(4.5);
   await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'administrator-desktop.png') });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
@@ -514,13 +557,30 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     for (const [path, heading] of adminPages) {
       await page.goto(origin + '/dashboard/admin/' + path);
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        path + ' at ' + width).toBe(true);
+      const geometry = await page.locator('#workspace-main').evaluate((content) => {
+        const navigation = document.querySelector('.workspace-rail')!;
+        const nav = navigation.getBoundingClientRect();
+        const bounds = content.getBoundingClientRect();
+        return {
+          fits: document.documentElement.scrollWidth <= innerWidth && content.scrollWidth <= content.clientWidth + 1,
+          touchTargets: Array.from(navigation.querySelectorAll('a')).every((link) =>
+            link.clientHeight >= 44 && link.clientWidth >= 44),
+          bottom: nav.bottom,
+          clearOfTabs: bounds.bottom <= nav.top + 1,
+        };
+      });
+      expect(geometry.fits, path + ' at ' + width).toBe(true);
+      expect(geometry.touchTargets).toBe(true);
+      if (width <= 768) {
+        expect(geometry.clearOfTabs).toBe(true);
+        expect(Math.abs(geometry.bottom - 900)).toBeLessThanOrEqual(1);
+      }
     }
   }
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await attendanceEmployee(mobile);
+    await expect(mobile.getByRole('link', { name: 'Presensi', exact: true })).toHaveAttribute('aria-current', 'page');
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'presensi-ponsel.png'), fullPage: true });
   } finally { await mobile.close(); }
@@ -561,7 +621,7 @@ test('installed worker serves only a public offline screen and never fills cache
     .map((path) => origin + path);
   expect(await cachedPaths()).toEqual(allowed);
 
-  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+  await signOut(page);
   await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
   expect((await page.request.get(origin + '/api/auth/me')).status()).toBe(401);
   await page.goBack();

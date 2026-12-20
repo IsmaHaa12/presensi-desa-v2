@@ -4,6 +4,7 @@ import { qrTokenSchema, type AttendanceEvent, type AttendanceHistory, type Atten
 import { AuthRequestError } from './auth-api';
 import { attendanceErrorText, attendanceHistory, makeChallenge, revokeChallenge, sendAttendance } from './attendance-api';
 import { AttendanceCamera } from './attendance-camera';
+import { Icon } from './icons';
 import './attendance.css';
 
 const eventLabels = { check_in: 'Masuk', check_out: 'Pulang' };
@@ -92,7 +93,9 @@ export function AdminAttendance({ onExpired, sessionError }: PageProps) {
         <EventSelect event={event} onChange={setEvent} disabled={busy} />
         <p>Tampilkan QR kepada pegawai untuk dipindai. Kode berlaku 90 detik.</p>
         <div className="attendance-actions">
-          <button type="button" onClick={() => void act(true)} disabled={busy}>{busy ? 'Memproses…' : 'Buat QR'}</button>
+          <button type="button" className="with-icon" onClick={() => void act(true)} disabled={busy}>
+            <Icon name="scan" />{busy ? 'Memproses…' : 'Buat QR'}
+          </button>
           {challenge && seconds > 0 && <button type="button" className="secondary" onClick={() => void act(false)}
             disabled={busy}>Cabut QR</button>}
         </div>

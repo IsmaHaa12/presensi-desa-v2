@@ -4,6 +4,8 @@ import { AuthRequestError } from './auth-api';
 import {
   addEmployee, changeEmployeeStatus, employeeErrorText, listEmployees, provisionEmployee, readEmployee, updateEmployee,
 } from './employee-api';
+import { Icon } from './icons';
+import { PasswordField } from './password-field';
 import './employees.css';
 
 type Mode = { kind: 'create' } | { kind: 'detail'; id: string }
@@ -58,8 +60,8 @@ export function EmployeeManagement({ onExpired, sessionError }: { onExpired: () 
   return <main className="employee-workspace">
     <header className="employee-page-heading">
       <h1>Data pegawai</h1>
-      <button type="button" className="employee-primary" onClick={() => { setNotice(''); setMode({ kind: 'create' }); }}>
-        <span aria-hidden="true">+</span> Tambah pegawai
+      <button type="button" className="with-icon" onClick={() => { setNotice(''); setMode({ kind: 'create' }); }}>
+        <Icon name="plus" />Tambah pegawai
       </button>
     </header>
     {sessionError && <p role="alert" className="notice error">{sessionError}</p>}
@@ -259,7 +261,8 @@ function EmployeeDialog({ mode, onChange, onClose, onExpired, onSaved }: {
       {(mode.kind === 'create' || mode.kind === 'edit') && <>
         <label htmlFor="employee-code">Nomor pegawai</label>
         <input id="employee-code" name="employeeCode" defaultValue={employee?.employeeCode} minLength={3}
-          maxLength={40} autoComplete="off" autoCapitalize="characters" required />
+          maxLength={40} autoComplete="off" autoCapitalize="characters" aria-describedby="employee-code-hint" required />
+        <small id="employee-code-hint" className="field-hint">Gunakan 3–40 karakter. Awali dengan huruf atau angka, lalu gunakan huruf, angka, atau tanda hubung. Contoh PEGAWAI-012.</small>
         <label htmlFor="employee-name">Nama lengkap</label>
         <input id="employee-name" name="name" defaultValue={employee?.name} maxLength={120} autoComplete="off" required />
         <label htmlFor="employee-position">Jabatan</label>
@@ -271,10 +274,11 @@ function EmployeeDialog({ mode, onChange, onClose, onExpired, onSaved }: {
       {mode.kind === 'account' && <>
         <p>Akun sintetis untuk {mode.employee.name}. Gunakan kata sandi unik yang dibuat pengelola kata sandi.</p>
         <label htmlFor="employee-username">Nama pengguna</label>
-        <input id="employee-username" name="username" placeholder="synthetic-" maxLength={58} autoComplete="off" required />
-        <label htmlFor="employee-password">Kata sandi baru</label>
-        <input id="employee-password" name="password" type="password" autoComplete="new-password"
-          minLength={16} maxLength={128} required />
+        <input id="employee-username" name="username" placeholder="synthetic-" maxLength={58} autoComplete="off"
+          autoCapitalize="none" spellCheck={false} aria-describedby="employee-username-hint" required />
+        <small id="employee-username-hint" className="field-hint">Awali dengan synthetic-, lalu 1–48 karakter. Mulai bagian kedua dengan huruf atau angka. Setelahnya boleh memakai titik, garis bawah, atau tanda hubung.</small>
+        <PasswordField id="employee-password" label="Kata sandi baru" busy={saving} maxLength={128} minLength={16}
+          guidance="Gunakan kata sandi unik sepanjang 16–128 karakter." newPassword />
       </>}
       <div className="employee-dialog-actions">
         <button type="submit" disabled={saving}>{saving ? 'Menyimpan…'

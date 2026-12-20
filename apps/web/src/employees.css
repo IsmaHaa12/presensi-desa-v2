@@ -14,8 +14,7 @@
 }
 
 .employee-page-heading { margin-bottom: 1.5rem; }
-.employee-page-heading h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.2rem); letter-spacing: -0.035em; }
-.employee-primary span { margin-right: 0.25rem; font-size: 1.15em; }
+.employee-page-heading h1 { margin: 0; }
 
 .employee-workspace button,
 .employee-dialog button {
@@ -68,7 +67,7 @@
 .employee-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.925rem; }
 .employee-table thead { background: var(--surface-muted); }
 .employee-table thead th { padding: 0.75rem 1rem; color: var(--muted); font-size: 0.8rem; }
-.employee-table tbody th, .employee-table td { padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
+.employee-table tbody th, .employee-table td { padding: .58rem .8rem; border-top: 1px solid var(--line); }
 .employee-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
 .employee-table th:first-child { padding-left: 1.5rem; }
 .employee-table td:last-child, .employee-table th:last-child { padding-right: 1.5rem; }
@@ -76,7 +75,7 @@
 .employee-table small { display: block; color: var(--muted); margin-top: 0.15rem; }
 .employee-table small.employee-position-mobile { display: none; }
 .employee-row-action { text-align: right; }
-.employee-table .employee-row-action button { min-height: 2.35rem; padding: 0.35rem 0.8rem; }
+.employee-table .employee-row-action button { min-height: 2.75rem; padding: .35rem .8rem; }
 
 .employment-status {
   display: inline-flex;
@@ -124,6 +123,7 @@
   border-radius: 0.65rem;
   color: var(--ink);
   background: white;
+  box-shadow: var(--surface-shadow);
 }
 .employee-dialog::backdrop { background: var(--backdrop); }
 .employee-dialog-heading { margin-bottom: 1rem; }
