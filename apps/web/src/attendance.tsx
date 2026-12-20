@@ -48,7 +48,8 @@ function QrSymbol({ challenge }: { challenge: QrChallenge }) {
 }
 
 export function AdminAttendance({ onExpired, sessionError }: PageProps) {
-  const [event, setEvent] = useState<AttendanceEvent>('check_in');
+  const [event, setEvent] = useState<AttendanceEvent>(() =>
+    new URLSearchParams(window.location.search).get('event') === 'check_out' ? 'check_out' : 'check_in');
   const [challenge, setChallenge] = useState<QrChallenge>();
   const [seconds, setSeconds] = useState(0);
   const [message, setMessage] = useState('');

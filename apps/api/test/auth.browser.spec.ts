@@ -539,9 +539,13 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     const colors = [luminance(css.color), luminance(css.backgroundColor)];
     return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05);
   });
-  expect(await contrast('.action-link')).toBeGreaterThanOrEqual(4.5);
+  expect(await contrast('.qr-shortcuts .action-link:not(.action-secondary)')).toBeGreaterThanOrEqual(4.5);
   expect(await contrast('.workspace-rail a[aria-current="page"]')).toBeGreaterThanOrEqual(4.5);
   await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'administrator-desktop.png') });
+  await page.getByRole('link', { name: 'Siapkan QR pulang' }).click();
+  await expect(page.getByRole('button', { name: 'Pulang', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('status')).toHaveText('Belum ada QR aktif.');
+  await page.getByRole('link', { name: 'Ringkasan', exact: true }).click();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
   await page.keyboard.press('Tab');
@@ -584,6 +588,11 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     await expect(mobile.getByRole('link', { name: 'Presensi', exact: true })).toHaveAttribute('aria-current', 'page');
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'presensi-ponsel.png'), fullPage: true });
+    await mobile.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+    const today = mobile.getByRole('region', { name: 'Presensi hari ini' });
+    await expect(today).toContainText('Belum ada catatan presensi hari ini.');
+    await expect(today.getByText('Belum tercatat', { exact: true })).toHaveCount(2);
+    await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'pegawai-belum-tercatat-ponsel.png') });
   } finally { await mobile.close(); }
 });
 

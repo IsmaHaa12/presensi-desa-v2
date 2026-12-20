@@ -229,7 +229,7 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
   }, [id, role, onExpired]);
 
   return (
-    <div className="workspace-shell">
+    <div className="workspace-shell" data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}>
       <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
       <WorkspaceHeader role={role} route={route} username={username} pending={pending} onLogout={onLogout} />
       <WorkspaceNav role={role} route={route} />

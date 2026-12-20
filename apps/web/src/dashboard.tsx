@@ -41,18 +41,20 @@ function EmployeeOverview({ onExpired }: { onExpired: () => void }) {
   const recent = rows?.slice(0, 3);
   return <div className="overview-grid">
     <div className="overview-column">
-      <section className="action-panel" aria-labelledby="attendance-today">
-        <span className="action-icon"><Icon name="scan" /></span>
-        <h2 id="attendance-today">Presensi hari ini</h2>
-        {failed ? <p>Catatan belum dapat dimuat.</p>
+      <section className="overview-panel today-panel" aria-labelledby="attendance-today">
+        <div className="today-heading">
+          <div className="overview-panel-title"><span className="action-icon"><Icon name="scan" /></span><h2 id="attendance-today">Presensi hari ini</h2></div>
+          {today && <span className="status-label" data-status={today.status}>{attendanceLabel[today.status]}</span>}
+        </div>
+        {failed ? <p>Catatan hari ini belum dapat dimuat.</p>
           : !rows ? <p role="status">Memeriksa catatan hari ini…</p>
-          : today ? <div className="today-record">
-            <span className="status-label" data-status={today.status}>{attendanceLabel[today.status]}</span>
-            <dl>
-              <div><dt>Masuk</dt><dd>{clock.format(new Date(today.checkInAt))} WIB</dd></div>
-              <div><dt>Pulang</dt><dd>{today.checkOutAt ? clock.format(new Date(today.checkOutAt)) + ' WIB' : 'Belum tercatat'}</dd></div>
+          : <>
+            {!today && <p>Belum ada catatan presensi hari ini.</p>}
+            <dl className="today-times">
+              <div><dt>Masuk</dt><dd>{today ? clock.format(new Date(today.checkInAt)) + ' WIB' : 'Belum tercatat'}</dd></div>
+              <div><dt>Pulang</dt><dd>{today?.checkOutAt ? clock.format(new Date(today.checkOutAt)) + ' WIB' : 'Belum tercatat'}</dd></div>
             </dl>
-          </div> : <p>Belum ada catatan presensi hari ini.</p>}
+          </>}
         <a className="action-link" href="/dashboard/employee/presensi">{today ? 'Buka presensi' : 'Mulai presensi'} <Icon name="chevron" /></a>
       </section>
       <div className="quick-actions">
@@ -90,30 +92,36 @@ function AdminOverview({ onExpired }: { onExpired: () => void }) {
     return () => controller.abort();
   }, [onExpired]);
 
-  return <div className="overview-grid">
-    <div className="overview-column">
-      <section className="action-panel" aria-labelledby="admin-attendance">
-        <span className="action-icon"><Icon name="scan" /></span>
-        <h2 id="admin-attendance">Buka sesi presensi</h2>
-        <p>Terbitkan QR masuk atau pulang untuk dipindai pegawai di lokasi.</p>
-        <a className="action-link" href="/dashboard/admin/presensi">Siapkan kode presensi <Icon name="chevron" /></a>
-      </section>
-      <div className="quick-actions">
-        <QuickAction href="/dashboard/admin/pegawai" icon="people" label="Kelola daftar pegawai" detail="Perbarui data, status kerja, atau akun" />
-        <QuickAction href="/dashboard/admin/laporan" icon="report" label="Buka laporan pegawai" detail="Cari laporan harian menurut nomor pegawai" />
+  return <div className="admin-overview">
+    <section className="overview-panel qr-operations" aria-labelledby="admin-attendance">
+      <span className="action-icon"><Icon name="scan" /></span>
+      <div>
+        <h2 id="admin-attendance">QR presensi kantor</h2>
+        <p>Pilih jenis presensi, lalu buat QR di layar presensi.</p>
       </div>
-    </div>
+      <div className="qr-shortcuts">
+        <a className="action-link" href="/dashboard/admin/presensi?event=check_in">Siapkan QR masuk <Icon name="chevron" /></a>
+        <a className="action-link action-secondary" href="/dashboard/admin/presensi?event=check_out">Siapkan QR pulang <Icon name="chevron" /></a>
+      </div>
+    </section>
     <section className="overview-panel" aria-labelledby="pending-title">
       <div className="overview-panel-title"><Icon name="calendar" /><h2 id="pending-title">Izin menunggu keputusan</h2></div>
       {failed ? <p role="alert" className="notice error">Daftar pengajuan tidak dapat dimuat.</p>
         : !rows ? <p role="status">Memeriksa pengajuan…</p>
         : rows.length === 0 ? <p>Tidak ada pengajuan yang menunggu keputusan.</p>
-        : <ul className="overview-list">{rows.map(({ id, name, startDate, endDate }) => <li key={id}>
-          <div><strong>{name}</strong><small>{dayLabel(startDate)}{endDate !== startDate && ' – ' + dayLabel(endDate)}</small></div>
-          <span className="status-label">Menunggu</span>
-        </li>)}</ul>}
+        : <table className="pending-table" aria-labelledby="pending-title">
+          <thead><tr><th scope="col">Pegawai</th><th scope="col">Tanggal izin</th><th scope="col">Status</th></tr></thead>
+          <tbody>{rows.map(({ id, name, startDate, endDate }) => <tr key={id}>
+            <th scope="row">{name}</th><td>{dayLabel(startDate)}{endDate !== startDate && ' – ' + dayLabel(endDate)}</td>
+            <td><span className="status-label">Menunggu</span></td>
+          </tr>)}</tbody>
+        </table>}
       <a className="panel-link" href="/dashboard/admin/izin">Tinjau antrean izin <Icon name="chevron" /></a>
     </section>
+    <div className="quick-actions admin-shortcuts">
+      <QuickAction href="/dashboard/admin/pegawai" icon="people" label="Kelola daftar pegawai" detail="Perbarui data, status kerja, atau akun" />
+      <QuickAction href="/dashboard/admin/laporan" icon="report" label="Buka laporan pegawai" detail="Cari laporan harian menurut nomor pegawai" />
+    </div>
   </div>;
 }
 
