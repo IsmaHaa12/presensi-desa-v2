@@ -204,7 +204,7 @@ async function signInAdministrator(page: Page) {
 
 async function openEmployeeManagement(page: Page) {
   await signInAdministrator(page);
-  await page.getByRole('link', { name: 'Data pegawai' }).click();
+  await page.getByRole('link', { name: 'Data pegawai', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/admin\/pegawai$/);
   await expect(page.getByRole('heading', { name: 'Data pegawai' })).toBeVisible();
 }
@@ -302,7 +302,7 @@ async function attendanceEmployee(page: Page) {
 test('administrator displays and revokes a QR without publishing the token in a screenshot', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signInAdministrator(page);
-  await page.getByRole('link', { name: 'QR presensi' }).click();
+  await page.getByRole('link', { name: 'QR presensi', exact: true }).click();
   await page.getByRole('button', { name: 'Buat QR' }).click();
   await expect(page.getByRole('img', { name: 'QR presensi Masuk' })).toBeVisible();
   await expect(page.getByText(/detik$/)).toBeVisible();
@@ -319,7 +319,7 @@ test('mobile employee scans QR, captures synthetic evidence, and checks in and o
     endTime: new Date('1970-01-01T23:59:59Z'), graceMinutes: 5, effectiveFrom: day, effectiveTo: day,
   } });
   await signInAdministrator(page);
-  await page.getByRole('link', { name: 'QR presensi' }).click();
+  await page.getByRole('link', { name: 'QR presensi', exact: true }).click();
   await page.getByRole('button', { name: 'Buat QR' }).click();
   const symbol = page.locator('canvas.attendance-qr');
   await expect(symbol).toHaveAttribute('width', /^\d+$/);
@@ -428,7 +428,7 @@ async function openStaffLeave(page: Page) {
     user: { create: { username, passwordHash: await hashPassword(password), role: 'employee' } } } });
   await page.goto(origin);
   await signIn(page, username);
-  await page.getByRole('link', { name: 'Pengajuan izin' }).click();
+  await page.getByRole('link', { name: 'Pengajuan izin', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Form pengajuan izin' })).toBeVisible();
 }
 async function fillLeave(page: Page, day: string) {
@@ -450,7 +450,7 @@ test('mobile employee submits and reads the decision of an MFA administrator on 
     await fillLeave(staff, '2042-02-04');
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAdministrator(page);
-    await page.getByRole('link', { name: 'Pengajuan izin' }).click();
+    await page.getByRole('link', { name: 'Pengajuan izin', exact: true }).click();
     await page.getByLabel('Cari pegawai').fill('Pegawai Izin Contoh');
     await page.getByLabel('Status', { exact: true }).selectOption('pending');
     await page.getByRole('button', { name: 'Terapkan' }).click();
@@ -534,6 +534,10 @@ test('installed worker serves only a public offline screen and never fills cache
   const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
   expect(installabilityErrors).toEqual([]);
   await cdp.detach();
+  const worker = await page.request.get(origin + '/sw.js');
+  const document = await page.request.get(origin + '/dashboard/admin', { headers: { Accept: 'text/html' } });
+  expect(worker.headers()['cache-control']).toBe('no-store');
+  expect(document.headers()['cache-control']).toBe('no-store');
   const manifest = await page.request.get(origin + '/pwa/manifest.webmanifest');
   expect(await manifest.json()).toMatchObject({ id: '/', scope: '/', start_url: '/', display: 'standalone',
     icons: [{ sizes: '192x192' }, { sizes: '512x512' }] });
@@ -587,8 +591,8 @@ test('worker updates wait while the current workspace is open', async ({ page })
   testWorkerUpdate = true;
   try {
     await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
-    await expect(page.getByLabel('Pembaruan aplikasi')).toContainText('Pembaruan tersedia.');
-    expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe('installed');
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe('installed');
+    await expect(page.getByRole('complementary', { name: 'Pembaruan aplikasi' })).toContainText('Pembaruan tersedia.');
     await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
   } finally { testWorkerUpdate = false; }
 });

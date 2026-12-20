@@ -12,11 +12,16 @@ export function PwaUpdate() {
       if (signal.aborted) return;
       const sync = () => setWaiting(Boolean(navigator.serviceWorker.controller && registration.waiting));
       function watch() {
-        registration.installing?.addEventListener('statechange', sync, { signal });
+        const worker = registration.installing;
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) setWaiting(true);
+          else sync();
+        }, { signal });
         sync();
       }
       registration.addEventListener('updatefound', watch, { signal });
       navigator.serviceWorker.addEventListener('controllerchange', sync, { signal });
+      window.addEventListener('focus', sync, { signal });
       watch();
     }).catch(() => { /* The online workspace remains available. */ });
     return () => lifecycle.abort();

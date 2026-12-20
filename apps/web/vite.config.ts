@@ -25,7 +25,7 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'production-content-security-policy',
+      name: 'workspace-preview-cache-policy',
       configurePreviewServer(server) {
         server.middlewares.use((request, response, next) => {
           const path = request.url?.split('?')[0];
@@ -35,6 +35,9 @@ export default defineConfig({
           next();
         });
       },
+    },
+    {
+      name: 'production-content-security-policy',
       apply: 'build',
       transformIndexHtml: () => [{
         tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentPolicy },
