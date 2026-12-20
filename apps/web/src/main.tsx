@@ -243,11 +243,12 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
 
   return (
     <div className="workspace-shell" data-role={role}
+      data-admin-home={role === 'admin' && route === '/dashboard/admin'}
       data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}
       data-employee-page={role === 'employee' && route !== '/dashboard/employee'}>
       <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
       <WorkspaceHeader role={role} route={route} username={username} pending={pending} onLogout={onLogout} />
-      <WorkspaceNav role={role} route={route} />
+      <WorkspaceNav role={role} route={route} username={username} />
       <div className="workspace-content" id="workspace-main" tabIndex={-1}>
       {route === employeeRoute && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
         : route === qrRoute && access === 'ready' ? <AdminAttendance onExpired={onExpired} sessionError={error} />

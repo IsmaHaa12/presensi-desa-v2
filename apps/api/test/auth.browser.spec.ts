@@ -534,10 +534,19 @@ test('employee can dismiss details with Escape and cancel a pending request with
 
 test('workspace reflows across five widths with keyboard skip navigation and reduced motion', async ({ browser, page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1366, height: 900 });
+  for (const [index, name] of ['Pegawai Simulasi Satu', 'Pegawai Simulasi Dua'].entries()) {
+    const startDate = dateOnly(businessDay(new Date(Date.now() + (index + 1) * 86_400_000)));
+    await db!.employee.create({ data: {
+      name, position: 'Staf Simulasi',
+      leaveRequests: { create: { startDate, endDate: startDate, category: 'izin', reason: 'Data uji dasbor.' } },
+    } });
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
   await signInAdministrator(page);
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Izin menunggu keputusan' }).getByRole('status')).toHaveCount(0);
+  const requests = page.getByRole('list', { name: 'Pengajuan menunggu keputusan' });
+  await expect(requests).toContainText('Pegawai Simulasi Satu');
+  await expect(requests).toContainText('Pegawai Simulasi Dua');
   const contrast = (selector: string) => page.locator(selector).evaluate((element) => {
     const css = getComputedStyle(element);
     const luminance = (value: string) => (value.match(/\d+/g) ?? []).slice(0, 3)
@@ -548,13 +557,18 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     const colors = [luminance(css.color), luminance(css.backgroundColor)];
     return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05);
   });
-  expect(await contrast('.qr-shortcuts .action-link:not(.action-secondary)')).toBeGreaterThanOrEqual(4.5);
+  expect(await contrast('.admin-dashboard-actions a[data-color="blue"]')).toBeGreaterThanOrEqual(4.5);
   expect(await contrast('.workspace-rail a[aria-current="page"]')).toBeGreaterThanOrEqual(4.5);
-  await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'administrator-desktop.png') });
+  const qrMasuk = page.getByRole('link', { name: 'Siapkan QR masuk' });
+  expect(await qrMasuk.evaluate((element) => getComputedStyle(element).transitionDuration)).toBe('0s');
+  await qrMasuk.click();
+  await expect(page.getByRole('button', { name: 'Masuk', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('status')).toHaveText('Belum ada QR aktif.');
+  await page.getByRole('link', { name: 'Dasbor', exact: true }).click();
   await page.getByRole('link', { name: 'Siapkan QR pulang' }).click();
   await expect(page.getByRole('button', { name: 'Pulang', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('status')).toHaveText('Belum ada QR aktif.');
-  await page.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+  await page.getByRole('link', { name: 'Dasbor', exact: true }).click();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
   await page.keyboard.press('Tab');
@@ -563,13 +577,14 @@ test('workspace reflows across five widths with keyboard skip navigation and red
   await expect(page.locator('#workspace-main')).toBeFocused();
 
   const adminPages = [
-    ['pegawai', 'Data pegawai'], ['presensi', 'QR presensi'],
-    ['izin', 'Daftar pengajuan izin'], ['laporan', 'Laporan presensi'],
+    ['', 'Dasbor Administrator'], ['/pegawai', 'Data pegawai'], ['/presensi', 'QR presensi'],
+    ['/izin', 'Daftar pengajuan izin'], ['/laporan', 'Laporan presensi'],
   ];
   for (const width of [360, 390, 768, 1024, 1366]) {
-    await page.setViewportSize({ width, height: 900 });
+    const height = width === 390 ? 844 : 768;
+    await page.setViewportSize({ width, height });
     for (const [path, heading] of adminPages) {
-      await page.goto(origin + '/dashboard/admin/' + path);
+      await page.goto(origin + '/dashboard/admin' + path);
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
       const geometry = await page.locator('#workspace-main').evaluate((content) => {
         const navigation = document.querySelector('.workspace-rail')!;
@@ -587,7 +602,12 @@ test('workspace reflows across five widths with keyboard skip navigation and red
       expect(geometry.touchTargets).toBe(true);
       if (width <= 768) {
         expect(geometry.clearOfTabs).toBe(true);
-        expect(Math.abs(geometry.bottom - 900)).toBeLessThanOrEqual(1);
+        expect(Math.abs(geometry.bottom - height)).toBeLessThanOrEqual(1);
+      }
+      if (path === '' && (width === 390 || width === 1366)) {
+        await expect(requests).toContainText('Pegawai Simulasi Satu');
+        const filename = width === 390 ? 'administrator-mobile.png' : 'administrator-desktop.png';
+        await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', filename) });
       }
     }
   }

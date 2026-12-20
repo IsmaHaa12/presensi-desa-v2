@@ -6,8 +6,8 @@ export const roleLabels: Record<Role, string> = { admin: 'Administrator', superv
 type Destination = { href: string; label: string; short: string; icon: IconName; primary?: boolean };
 const destinations: Record<Role, Destination[]> = {
   admin: [
+    { href: '/dashboard/admin/presensi', label: 'QR presensi', short: 'Presensi', icon: 'scan' },
     { href: '/dashboard/admin/pegawai', label: 'Data pegawai', short: 'Pegawai', icon: 'people' },
-    { href: '/dashboard/admin/presensi', label: 'QR presensi', short: 'QR', icon: 'scan' },
     { href: '/dashboard/admin/izin', label: 'Pengajuan izin', short: 'Izin', icon: 'calendar' },
     { href: '/dashboard/admin/laporan', label: 'Laporan presensi', short: 'Laporan', icon: 'report' },
   ],
@@ -21,21 +21,22 @@ const destinations: Record<Role, Destination[]> = {
 };
 
 export function pageTitle(role: Role, route: string) {
-  return destinations[role].find(({ href }) => href === route)?.label ?? 'Ringkasan';
+  return destinations[role].find(({ href }) => href === route)?.label ?? (role === 'admin' ? 'Dasbor' : 'Ringkasan');
 }
 
-export function Brand({ subtitle = 'Ruang Kerja Desa' }: { subtitle?: string }) {
+export function Brand({ subtitle = 'Ruang Kerja Desa', civic = false }: { subtitle?: string; civic?: boolean }) {
   return <div className="workspace-brand">
-    <img src="/pwa/sipdes-192.png" alt="" width="40" height="40" />
+    {civic ? <span className="admin-brand-mark"><Icon name="village" /></span>
+      : <img src="/pwa/sipdes-192.png" alt="" width="40" height="40" />}
     <div><strong>SIPDES</strong><span>{subtitle}</span></div>
   </div>;
 }
 
-export function WorkspaceNav({ role, route }: { role: Role; route: string }) {
-  const homeLabel = role === 'employee' ? 'Beranda' : 'Ringkasan';
+export function WorkspaceNav({ role, route, username }: { role: Role; route: string; username: string }) {
+  const homeLabel = role === 'employee' ? 'Beranda' : role === 'admin' ? 'Dasbor' : 'Ringkasan';
   const home: Destination = { href: '/dashboard/' + role, label: homeLabel, short: homeLabel, icon: 'home' };
   return <nav className="workspace-rail" aria-label={'Navigasi ' + roleLabels[role].toLowerCase()}>
-    <div className="rail-brand"><Brand /></div>
+    <div className="rail-brand">{role === 'admin' ? <Brand subtitle="Sistem Presensi Desa" civic /> : <Brand />}</div>
     <ul>
       {[home, ...destinations[role]].map(({ href, label, short, icon, primary }) => <li key={href}>
         <a href={href} aria-label={label} aria-current={route === href ? 'page' : undefined} data-primary={primary}>
@@ -44,6 +45,10 @@ export function WorkspaceNav({ role, route }: { role: Role; route: string }) {
         </a>
       </li>)}
     </ul>
+    {role === 'admin' && <div className="admin-rail-identity">
+      <span className="admin-rail-avatar"><Icon name="account" /></span>
+      <div><strong>Administrator</strong><span>{username}</span></div>
+    </div>}
   </nav>;
 }
 
@@ -62,7 +67,7 @@ export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [expanded]);
   return <header className="workspace-header">
-    <div className="header-brand"><Brand subtitle={role === 'employee' ? 'Sistem Presensi Desa' : undefined} /></div>
+    <div className="header-brand"><Brand civic={role === 'admin'} subtitle={role === 'supervisor' ? undefined : 'Sistem Presensi Desa'} /></div>
     <div className="workspace-context"><span>Ruang Kerja Desa</span><Icon name="chevron" /><strong>{pageTitle(role, route)}</strong></div>
     <div ref={control} className="account-menu" onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
