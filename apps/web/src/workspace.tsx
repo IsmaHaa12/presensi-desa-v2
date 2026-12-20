@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Role } from '@sipdes/contracts';
 import { Icon, type IconName } from './icons';
 
@@ -48,30 +48,42 @@ export function WorkspaceNav({ role, route }: { role: Role; route: string }) {
 export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
   role: Role; username: string; route: string; pending: boolean; onLogout: () => void;
 }) {
-  const trigger = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const control = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !control.current?.contains(event.target)) setExpanded(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [expanded]);
   return <header className="workspace-header">
     <div className="header-brand"><Brand /></div>
     <div className="workspace-context"><span>Ruang Kerja Desa</span><Icon name="chevron" /><strong>{pageTitle(role, route)}</strong></div>
-    <details className="account-menu" onBlur={(event) => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    <div ref={control} className="account-menu" onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
     }} onKeyDown={(event) => {
-      if (event.key !== 'Escape' || !event.currentTarget.open) return;
-      event.currentTarget.open = false;
+      if (event.key !== 'Escape' || !expanded) return;
+      event.preventDefault();
+      setExpanded(false);
       trigger.current?.focus();
     }}>
-      <summary ref={trigger} aria-label="Menu akun">
+      <button type="button" ref={trigger} className="account-trigger" aria-label="Menu akun"
+        aria-expanded={expanded} aria-controls="workspace-account-panel" onClick={() => setExpanded((value) => !value)}>
         <span className="account-icon"><Icon name="account" /></span>
         <span className="account-role">{roleLabels[role]}</span>
         <Icon name="down" />
-      </summary>
-      <div className="account-panel">
+      </button>
+      <div id="workspace-account-panel" className="account-panel" hidden={!expanded}>
         <strong>{username}</strong>
         <span>{roleLabels[role]} · Lingkungan uji</span>
         <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
           <Icon name="logout" />{pending ? 'Sedang keluar…' : 'Keluar'}
         </button>
       </div>
-    </details>
+    </div>
   </header>;
 }
 

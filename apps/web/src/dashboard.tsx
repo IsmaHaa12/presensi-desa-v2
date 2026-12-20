@@ -53,7 +53,7 @@ function EmployeeOverview({ onExpired }: { onExpired: () => void }) {
               <div><dt>Pulang</dt><dd>{today.checkOutAt ? clock.format(new Date(today.checkOutAt)) + ' WIB' : 'Belum tercatat'}</dd></div>
             </dl>
           </div> : <p>Belum ada catatan presensi hari ini.</p>}
-        <a className="action-link" href="/dashboard/employee/presensi">Mulai presensi <Icon name="chevron" /></a>
+        <a className="action-link" href="/dashboard/employee/presensi">{today ? 'Buka presensi' : 'Mulai presensi'} <Icon name="chevron" /></a>
       </section>
       <div className="quick-actions">
         <QuickAction href="/dashboard/employee/izin" icon="calendar" label="Ajukan atau lihat izin" detail="Periksa status pengajuan Anda" />

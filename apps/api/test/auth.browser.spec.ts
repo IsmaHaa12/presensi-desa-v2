@@ -158,6 +158,7 @@ test('administrator logs in, reloads, and logs out through the same-origin brows
   await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
   const account = page.getByRole('button', { name: 'Menu akun' });
   await account.press('Enter');
+  await expect(account).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('button', { name: 'Keluar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Keluar', exact: true }).press('Escape');
   await expect(account).toBeFocused();
