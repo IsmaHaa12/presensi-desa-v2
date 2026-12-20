@@ -24,15 +24,16 @@ export function pageTitle(role: Role, route: string) {
   return destinations[role].find(({ href }) => href === route)?.label ?? 'Ringkasan';
 }
 
-export function Brand() {
+export function Brand({ subtitle = 'Ruang Kerja Desa' }: { subtitle?: string }) {
   return <div className="workspace-brand">
     <img src="/pwa/sipdes-192.png" alt="" width="40" height="40" />
-    <div><strong>SIPDES</strong><span>Ruang Kerja Desa</span></div>
+    <div><strong>SIPDES</strong><span>{subtitle}</span></div>
   </div>;
 }
 
 export function WorkspaceNav({ role, route }: { role: Role; route: string }) {
-const home: Destination = { href: '/dashboard/' + role, label: 'Ringkasan', short: role === 'employee' ? 'Beranda' : 'Ringkasan', icon: 'home' };
+  const homeLabel = role === 'employee' ? 'Beranda' : 'Ringkasan';
+  const home: Destination = { href: '/dashboard/' + role, label: homeLabel, short: homeLabel, icon: 'home' };
   return <nav className="workspace-rail" aria-label={'Navigasi ' + roleLabels[role].toLowerCase()}>
     <div className="rail-brand"><Brand /></div>
     <ul>
@@ -61,7 +62,7 @@ export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [expanded]);
   return <header className="workspace-header">
-    <div className="header-brand"><Brand /></div>
+    <div className="header-brand"><Brand subtitle={route === '/dashboard/employee' ? 'Sistem Presensi Desa' : undefined} /></div>
     <div className="workspace-context"><span>Ruang Kerja Desa</span><Icon name="chevron" /><strong>{pageTitle(role, route)}</strong></div>
     <div ref={control} className="account-menu" onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);

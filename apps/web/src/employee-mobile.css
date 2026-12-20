@@ -4,12 +4,7 @@
 .employee-back { display: grid; place-items: center; flex: 0 0 2.75rem; height: 2.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: white; color: var(--navy); }
 .employee-back svg { rotate: 180deg; }
 .employee-back:hover { background: var(--surface-muted); }
-.employee-greeting-code { margin: .25rem 0 0; font-size: .84rem; }
-.employee-menu h2 { margin: .25rem 0 .65rem; }
-.employee-menu ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
-.employee-menu a { display: grid; justify-items: center; align-content: center; gap: .45rem; min-height: 5.25rem; padding: .55rem; background: white; color: var(--ink); border: 1px solid var(--line); border-radius: .65rem; font-weight: 700; font-size: .88rem; line-height: 1.25; text-align: center; text-decoration: none; transition: background-color 170ms ease; }
-.employee-menu a:hover { background: var(--emerald-tint); }
-.employee-menu li:first-child a { border-color: #a6c9b9; }
+
 .employee-profile { max-width: 34rem; }
 .employee-profile-mark { width: 3rem; margin-bottom: .7rem; }
 .employee-profile h2 { overflow-wrap: anywhere; }

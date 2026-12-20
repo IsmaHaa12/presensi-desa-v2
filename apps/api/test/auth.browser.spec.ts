@@ -174,7 +174,7 @@ test('employee is redirected from the administrator route and cannot call its AP
   await page.goto(`${origin}/dashboard/admin`);
   await expect(page.getByLabel('Nama pengguna')).toBeVisible();
   await signIn(page, employee.username);
-  await expect(page.getByRole('heading', { name: 'Dasbor Pegawai' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Presensi hari ini' })).toBeVisible();
   await page.goto(`${origin}/dashboard/admin`);
   await expect(page).toHaveURL(/\/dashboard\/employee$/);
   expect((await page.request.get(`${origin}/api/auth/dashboard/admin`)).status()).toBe(403);
@@ -184,7 +184,7 @@ test('an expired session returns to an accessible login form on mobile', async (
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto(origin);
   await signIn(page, employee.username);
-  await expect(page.getByRole('heading', { name: 'Dasbor Pegawai' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Presensi hari ini' })).toBeVisible();
   await db!.authSession.updateMany({
     where: { userId: employee.id },
     data: { createdAt: new Date(Date.now() - 3_600_000), idleExpiresAt: new Date(Date.now() - 60_000) },
@@ -431,9 +431,9 @@ test('mobile employee scans QR, captures synthetic evidence, and checks in and o
     await staff.screenshot({
       path: join(test.info().project.outputDir, 'attendance-screenshots', 'presensi-pegawai.png'), fullPage: true,
     });
-    await staff.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+    await staff.getByRole('link', { name: 'Beranda', exact: true }).click();
     await expect(staff.getByRole('region', { name: 'Presensi hari ini' }).getByText('Pulang', { exact: true })).toBeVisible();
-    await expect(staff.getByRole('region', { name: 'Aktivitas terbaru' })).toContainText('Masuk dan pulang tercatat');
+    await expect(staff.getByRole('region', { name: 'Presensi hari ini' }).locator('dl time')).toHaveCount(2);
     await staff.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'pegawai-ringkasan-ponsel.png') });
     await page.getByRole('button', { name: 'Cabut QR' }).click();
   } finally { await device.close(); }
@@ -589,7 +589,7 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     await expect(mobile.getByRole('link', { name: 'Kembali ke beranda' })).toBeVisible();
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'presensi-ponsel.png'), fullPage: true });
-    await mobile.getByRole('link', { name: 'Ringkasan', exact: true }).click();
+    await mobile.getByRole('link', { name: 'Beranda', exact: true }).click();
     const today = mobile.getByRole('region', { name: 'Presensi hari ini' });
     await expect(today).toContainText('Belum ada catatan presensi hari ini.');
     await expect(today.getByText('Belum tercatat', { exact: true })).toHaveCount(2);
@@ -607,7 +607,7 @@ test('employee app fits requested mobile widths and provides all six working des
   await attendanceEmployee(page);
 
   const routes = [
-    ['', 'Dasbor Pegawai', '02-home'],
+    ['', 'Presensi hari ini', '02-home'],
     ['/presensi', 'Presensi pegawai', '03-attendance'],
     ['/laporan', 'Riwayat presensi', '04-history'],
     ['/izin', 'Pengajuan izin', '05-leave'],
@@ -616,7 +616,16 @@ test('employee app fits requested mobile widths and provides all six working des
   for (const [path, name, file] of routes) {
     await page.goto(origin + '/dashboard/employee' + path);
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    if (path === '') await expect(page.getByRole('region', { name: 'Menu utama' }).getByRole('link')).toHaveCount(4);
+    if (path === '') {
+      await expect(page.getByRole('heading', { name: 'Pegawai Presensi Contoh', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Menu utama' }).getByRole('link')).toHaveCount(4);
+      const overlaps = await page.locator('.employee-home-attendance').evaluate((card) => {
+        const intro = document.querySelector('.employee-home-hero')!.getBoundingClientRect();
+        const bounds = card.getBoundingClientRect();
+        return bounds.top < intro.bottom && bounds.bottom > intro.bottom;
+      });
+      expect(overlaps).toBe(true);
+    }
     if (path === '/laporan') {
       await page.getByRole('button', { name: 'Tampilkan laporan' }).click();
       await expect(page.getByRole('list', { name: 'Rincian presensi harian' })).toBeVisible();

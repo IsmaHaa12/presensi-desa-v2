@@ -34,17 +34,17 @@ export function useEmployeeIdentity(onExpired: () => void, retry = 0) {
   return state;
 }
 
-const menu: { path: string; label: string; icon: IconName }[] = [
-  { path: 'presensi', label: 'Isi presensi', icon: 'scan' },
+const menu: { path: string; label: string; accessibleLabel?: string; icon: IconName }[] = [
+  { path: 'presensi', label: 'Presensi', accessibleLabel: 'Isi presensi', icon: 'scan' },
   { path: 'laporan', label: 'Riwayat', icon: 'report' },
-  { path: 'izin', label: 'Pengajuan izin', icon: 'calendar' },
-  { path: 'profil', label: 'Profil akun', icon: 'account' },
+  { path: 'izin', label: 'Pengajuan', accessibleLabel: 'Pengajuan izin', icon: 'calendar' },
+  { path: 'profil', label: 'Profil', accessibleLabel: 'Profil akun', icon: 'account' },
 ];
 export function EmployeeMenu() {
   return <section className="employee-menu" aria-labelledby="employee-menu-title">
     <h2 id="employee-menu-title">Menu utama</h2>
-    <ul>{menu.map(({ path, label, icon }) => <li key={path}>
-      <a href={employeeHome + '/' + path}><span className="action-icon"><Icon name={icon} /></span>{label}</a>
+    <ul>{menu.map(({ path, label, accessibleLabel, icon }) => <li key={path}>
+      <a href={employeeHome + '/' + path} aria-label={accessibleLabel}><Icon name={icon} />{label}</a>
     </li>)}</ul>
   </section>;
 }
