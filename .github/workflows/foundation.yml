@@ -78,6 +78,13 @@ jobs:
           path: test-results/workspace-screenshots/*.png
           if-no-files-found: error
           retention-days: 14
+      - name: Publish synthetic PDF reports and administrator screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-pdf-reports
+          path: test-results/pdf-reports/
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify separate database login and privilege boundaries
         run: bash scripts/ci-database.sh grants
       - name: HTTP smoke checks and authentication against the runtime role
