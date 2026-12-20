@@ -815,11 +815,13 @@ test('installed worker serves only a public offline screen and never fills cache
   expect(offlineReads).toEqual([false, false, false, false]);
   expect(await page.evaluate(() => fetch('/api/attendance/events/check_in', { method: 'POST' })
     .then(() => true, () => false))).toBe(false);
-  const offlinePage = await page.goto(origin + '/dashboard/admin/presensi');
-  expect(offlinePage?.fromServiceWorker()).toBe(true);
-  await expect(page.getByRole('heading', { name: 'Tidak ada koneksi' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Coba lagi' })).toBeVisible();
-  await expect(page.locator('form, canvas')).toHaveCount(0);
+  for (const path of ['/dashboard/admin/presensi', '/dashboard/admin/akun']) {
+    const offlinePage = await page.goto(origin + path);
+    expect(offlinePage?.fromServiceWorker()).toBe(true);
+    await expect(page.getByRole('heading', { name: 'Tidak ada koneksi' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Coba lagi' })).toBeVisible();
+    await expect(page.locator('form, canvas')).toHaveCount(0);
+  }
   expect(await cachedPaths()).toEqual(allowed);
   await context.setOffline(false);
   await page.getByRole('link', { name: 'Coba lagi' }).click();

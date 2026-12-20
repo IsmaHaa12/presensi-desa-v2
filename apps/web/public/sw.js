@@ -9,7 +9,7 @@ const ASSETS = new Map([
 ]);
 const PAGES = new Set([
   '/', '/masuk', '/dashboard/admin', '/dashboard/admin/pegawai', '/dashboard/admin/presensi',
-  '/dashboard/admin/izin', '/dashboard/admin/laporan', '/dashboard/supervisor', '/dashboard/employee',
+  '/dashboard/admin/izin', '/dashboard/admin/laporan', '/dashboard/admin/akun', '/dashboard/supervisor', '/dashboard/employee',
   '/dashboard/employee/presensi', '/dashboard/employee/izin', '/dashboard/employee/laporan', '/dashboard/employee/profil',
 ]);
 
