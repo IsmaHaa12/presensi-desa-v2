@@ -14,7 +14,8 @@ const destinations: Record<Role, Destination[]> = {
   employee: [
     { href: '/dashboard/employee/presensi', label: 'Presensi', short: 'Presensi', icon: 'scan', primary: true },
     { href: '/dashboard/employee/izin', label: 'Pengajuan izin', short: 'Izin', icon: 'calendar' },
-    { href: '/dashboard/employee/laporan', label: 'Laporan presensi', short: 'Laporan', icon: 'report' },
+    { href: '/dashboard/employee/laporan', label: 'Riwayat presensi', short: 'Riwayat', icon: 'report' },
+    { href: '/dashboard/employee/profil', label: 'Profil', short: 'Profil', icon: 'account' },
   ],
   supervisor: [],
 };
@@ -31,7 +32,7 @@ export function Brand() {
 }
 
 export function WorkspaceNav({ role, route }: { role: Role; route: string }) {
-  const home: Destination = { href: '/dashboard/' + role, label: 'Ringkasan', short: 'Ringkasan', icon: 'home' };
+const home: Destination = { href: '/dashboard/' + role, label: 'Ringkasan', short: role === 'employee' ? 'Beranda' : 'Ringkasan', icon: 'home' };
   return <nav className="workspace-rail" aria-label={'Navigasi ' + roleLabels[role].toLowerCase()}>
     <div className="rail-brand"><Brand /></div>
     <ul>

@@ -321,7 +321,7 @@ async function attendanceEmployee(page: Page) {
   } });
   await page.goto(origin);
   await signIn(page, username);
-  await page.getByRole('link', { name: 'Presensi', exact: true }).click();
+  await page.getByRole('region', { name: 'Menu utama' }).getByRole('link', { name: 'Isi presensi', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Presensi pegawai' })).toBeVisible();
 }
 
@@ -458,7 +458,7 @@ async function openStaffLeave(page: Page) {
     user: { create: { username, passwordHash: await hashPassword(password), role: 'employee' } } } });
   await page.goto(origin);
   await signIn(page, username);
-  await page.getByRole('link', { name: 'Pengajuan izin', exact: true }).click();
+  await page.getByRole('region', { name: 'Menu utama' }).getByRole('link', { name: 'Pengajuan izin', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Form pengajuan izin' })).toBeVisible();
 }
 async function fillLeave(page: Page, day: string) {
@@ -497,7 +497,8 @@ test('mobile employee submits and reads the decision of an MFA administrator on 
     await expect(staff.getByText('Disetujui', { exact: true })).toBeVisible();
     expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await staff.screenshot({ path: join(test.info().project.outputDir, 'leave-screenshots', 'riwayat-ponsel.png'), fullPage: true });
-    await staff.getByRole('link', { name: 'Laporan presensi' }).click();
+    await staff.getByRole('link', { name: 'Kembali ke beranda' }).click();
+    await staff.getByRole('region', { name: 'Menu utama' }).getByRole('link', { name: 'Riwayat', exact: true }).click();
     await staff.getByLabel('Tanggal mulai').fill('2042-02-04');
     await staff.getByLabel('Tanggal selesai').fill('2042-02-04');
     await staff.getByRole('button', { name: 'Tampilkan laporan' }).click();
@@ -585,7 +586,7 @@ test('workspace reflows across five widths with keyboard skip navigation and red
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await attendanceEmployee(mobile);
-    await expect(mobile.getByRole('link', { name: 'Presensi', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(mobile.getByRole('link', { name: 'Kembali ke beranda' })).toBeVisible();
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'presensi-ponsel.png'), fullPage: true });
     await mobile.getByRole('link', { name: 'Ringkasan', exact: true }).click();
@@ -594,6 +595,52 @@ test('workspace reflows across five widths with keyboard skip navigation and red
     await expect(today.getByText('Belum tercatat', { exact: true })).toHaveCount(2);
     await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'pegawai-belum-tercatat-ponsel.png') });
   } finally { await mobile.close(); }
+});
+
+test('employee app fits requested mobile widths and provides all six working destinations', async ({ page }) => {
+  const folder = join(test.info().project.outputDir, 'workspace-screenshots');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin);
+  await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+  await expect(page.getByLabel('Nama pengguna')).toBeVisible();
+  await page.screenshot({ path: join(folder, 'employee-01-login.png') });
+  await attendanceEmployee(page);
+
+  const routes = [
+    ['', 'Dasbor Pegawai', '02-home'],
+    ['/presensi', 'Presensi pegawai', '03-attendance'],
+    ['/laporan', 'Riwayat presensi', '04-history'],
+    ['/izin', 'Pengajuan izin', '05-leave'],
+    ['/profil', 'Profil akun', '06-profile'],
+  ] as const;
+  for (const [path, name, file] of routes) {
+    await page.goto(origin + '/dashboard/employee' + path);
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    if (path === '') await expect(page.getByRole('region', { name: 'Menu utama' }).getByRole('link')).toHaveCount(4);
+    if (path === '/laporan') {
+      await page.getByRole('button', { name: 'Tampilkan laporan' }).click();
+      await expect(page.getByRole('list', { name: 'Rincian presensi harian' })).toBeVisible();
+    }
+    if (path === '/profil') await expect(page.getByText('Nomor pegawai', { exact: true })).toBeVisible();
+
+    for (const width of [320, 375, 390, 430, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      const viewport = await page.locator('#workspace-main').evaluate((content) => {
+        const nav = document.querySelector('.workspace-rail')!;
+        return {
+          fits: content.scrollWidth <= content.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
+          separated: content.getBoundingClientRect().bottom <= nav.getBoundingClientRect().top + 1,
+          navLinks: Array.from(nav.querySelectorAll('a')).filter((link) => link.getBoundingClientRect().height >= 44).length,
+        };
+      });
+      expect(viewport, path + ' at ' + width).toEqual({ fits: true, separated: true, navLinks: 2 });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(folder, 'employee-' + file + '.png') });
+  }
+  await page.getByRole('button', { name: 'Keluar dari akun' }).click();
+  await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+  expect((await page.request.get(origin + '/api/auth/me')).status()).toBe(401);
 });
 
 test('installed worker serves only a public offline screen and never fills caches from authenticated requests', async ({ page, context }) => {

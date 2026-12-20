@@ -4,6 +4,7 @@ import { attendanceHistory } from './attendance-api';
 import { AuthRequestError } from './auth-api';
 import { Icon, type IconName } from './icons';
 import { readLeavePage } from './leave';
+import { EmployeeMenu, useEmployeeIdentity } from './employee-mobile';
 import { roleLabels } from './workspace';
 
 type AttendanceDay = Pick<AttendanceHistory['items'][number], 'id' | 'businessDate' | 'status' | 'checkInAt' | 'checkOutAt'>;
@@ -57,10 +58,7 @@ function EmployeeOverview({ onExpired }: { onExpired: () => void }) {
           </>}
         <a className="action-link" href="/dashboard/employee/presensi">{today ? 'Buka presensi' : 'Mulai presensi'} <Icon name="chevron" /></a>
       </section>
-      <div className="quick-actions">
-        <QuickAction href="/dashboard/employee/izin" icon="calendar" label="Ajukan atau lihat izin" detail="Periksa status pengajuan Anda" />
-        <QuickAction href="/dashboard/employee/laporan" icon="report" label="Buka laporan saya" detail="Lihat ringkasan berdasarkan tanggal" />
-      </div>
+      <EmployeeMenu />
     </div>
     <section className="overview-panel" aria-labelledby="recent-title">
       <div className="overview-panel-title"><Icon name="clock" /><h2 id="recent-title">Aktivitas terbaru</h2></div>
@@ -72,7 +70,7 @@ function EmployeeOverview({ onExpired }: { onExpired: () => void }) {
           <div><strong>{dayLabel(row.businessDate)}</strong><small>{row.checkOutAt ? 'Masuk dan pulang tercatat' : 'Masuk tercatat'}</small></div>
           <span className="status-label" data-status={row.status}>{attendanceLabel[row.status]}</span>
         </li>)}</ul>}
-      <a className="panel-link" href="/dashboard/employee/presensi">Buka riwayat lengkap <Icon name="chevron" /></a>
+      <a className="panel-link" href="/dashboard/employee/laporan">Lihat periode lain <Icon name="chevron" /></a>
     </section>
   </div>;
 }
@@ -125,14 +123,28 @@ function AdminOverview({ onExpired }: { onExpired: () => void }) {
   </div>;
 }
 
+function EmployeeDashboard({ username, onExpired }: { username: string; onExpired: () => void }) {
+  const identity = useEmployeeIdentity(onExpired);
+  return <>
+    <div className="overview-heading employee-greeting">
+      <div><h1 className="overview-context">Dasbor Pegawai</h1>
+        <p className="overview-greeting">Halo, <strong>{identity.kind === 'ready' ? identity.employee.name : username}</strong></p>
+        {identity.kind === 'ready' && <p className="employee-greeting-code">{identity.employee.employeeCode}</p>}
+      </div>
+      <p className="overview-date"><Icon name="calendar" />{longDate.format(new Date())} <span>WIB</span></p>
+    </div>
+    <EmployeeOverview onExpired={onExpired} />
+  </>;
+}
+
 export function DashboardOverview({ role, username, onExpired }: { role: Role; username: string; onExpired: () => void }) {
+  if (role === 'employee') return <EmployeeDashboard username={username} onExpired={onExpired} />;
   return <>
     <div className="overview-heading">
       <div><h1 className="overview-context">Dasbor {roleLabels[role]}</h1><p className="overview-greeting">Halo, <strong>{username}</strong></p></div>
       <p className="overview-date"><Icon name="calendar" />{longDate.format(new Date())} <span>WIB</span></p>
     </div>
-    {role === 'employee' ? <EmployeeOverview onExpired={onExpired} />
-      : role === 'admin' ? <AdminOverview onExpired={onExpired} />
+    {role === 'admin' ? <AdminOverview onExpired={onExpired} />
       : <section className="overview-panel"><div className="overview-panel-title"><Icon name="shield" />
         <h2>Akses penyelia</h2></div><p>Akun penyelia belum memiliki akses untuk memproses pengajuan, mengelola presensi, atau membuka laporan.</p></section>}
   </>;

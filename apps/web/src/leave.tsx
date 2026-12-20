@@ -4,6 +4,7 @@ import {
   type LeaveDetail, type LeaveSummary,
 } from '@sipdes/contracts';
 import { AuthRequestError, csrfToken } from './auth-api';
+import { EmployeePageHeading } from './employee-mobile';
 import './leave.css';
 
 const labels: Record<string, string> = {
@@ -142,8 +143,8 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
       setDetail(undefined); setNotice('Status pengajuan diperbarui.'); refresh((v) => v + 1);
     });
   }
-  return <main className="employee-workspace leave-workspace">
-    <h1>{admin ? 'Daftar pengajuan izin' : 'Pengajuan izin'}</h1>
+  return <main className={admin ? 'employee-workspace leave-workspace' : 'employee-workspace leave-workspace employee-app-page'}>
+    {admin ? <h1>Daftar pengajuan izin</h1> : <EmployeePageHeading title="Pengajuan izin" description="Ajukan izin dan lihat keputusan." />}
     {(error || sessionError) && <p role="alert" className="notice error">{error || sessionError}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!admin && <CreateForm busy={busy} submit={create} />}

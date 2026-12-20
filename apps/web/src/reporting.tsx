@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { EmployeePageHeading } from './employee-mobile';
 import { adminReportQuery, attendanceReport, ownReportQuery, reportStatuses, type AttendanceReport } from '@sipdes/contracts';
 
 const labels: Record<AttendanceReport['days'][number]['status'], string> = {
@@ -47,8 +48,8 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
     }
   }
 
-  return <main className="employee-workspace leave-workspace">
-    <h1>Laporan presensi</h1>
+  return <main className={admin ? 'employee-workspace leave-workspace' : 'employee-workspace leave-workspace employee-app-page'}>
+    {admin ? <h1>Laporan presensi</h1> : <EmployeePageHeading title="Riwayat presensi" description="Pilih periode hingga 31 hari." />}
     <section className="leave-panel" aria-label="Filter laporan">
       <form className="leave-filters" aria-busy={busy} onSubmit={(event) => void submit(event)}>
         {admin && <label>Kode pegawai<input name="employeeCode" required maxLength={40} /></label>}
@@ -66,7 +67,7 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
         {reportStatuses.map((status) => <div key={status}><dt>{labels[status]}</dt><dd>{data.counts[status]}</dd></div>)}
       </dl>
       <ul className="leave-list" aria-label="Rincian presensi harian">
-        {data.days.map((day) => <li key={day.date}>
+        {(admin ? data.days : [...data.days].reverse()).map((day) => <li key={day.date}>
           <div><time dateTime={day.date}>{day.date}</time><strong className="status-label" data-status={day.status}>{labels[day.status]}</strong></div>
           <span>Masuk {showTime(day.checkInAt)}</span><span>Pulang {showTime(day.checkOutAt)}</span>
         </li>)}

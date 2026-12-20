@@ -5,6 +5,7 @@ import { AuthRequestError } from './auth-api';
 import { attendanceErrorText, attendanceHistory, makeChallenge, revokeChallenge, sendAttendance } from './attendance-api';
 import { AttendanceCamera } from './attendance-camera';
 import { Icon } from './icons';
+import { EmployeePageHeading } from './employee-mobile';
 import './attendance.css';
 
 const eventLabels = { check_in: 'Masuk', check_out: 'Pulang' };
@@ -175,14 +176,15 @@ export function EmployeeAttendance({ onExpired, sessionError }: PageProps) {
     }
   }
 
-  return <main className="attendance-workspace">
-    <h1>Presensi pegawai</h1>
+  return <main className="attendance-workspace employee-app-page">
+    <EmployeePageHeading title="Presensi pegawai" description="Pindai QR kantor, lalu ambil swafoto." />
     {sessionError && <p role="alert" className="notice error">{sessionError}</p>}
     <section className="attendance-panel" aria-labelledby="attendance-record-title">
       <h2 id="attendance-record-title">Catat presensi</h2>
       <EventSelect event={event} onChange={(value) => {
         if (value !== event) { setEvent(value); setToken(''); requestKey.current = undefined; }
       }} disabled={busy} />
+      <p className="employee-scan-intro">Pilih masuk atau pulang sesuai QR yang ditampilkan petugas.</p>
       <form onSubmit={submit} aria-busy={busy}>
         <label htmlFor="attendance-qr-input">Kode QR presensi</label>
         <div className="attendance-input-row">

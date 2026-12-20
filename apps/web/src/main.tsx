@@ -10,6 +10,8 @@ import { MfaRevocation, MfaVerification } from './mfa';
 import { PwaUpdate } from './pwa';
 import { Brand, roleLabels, WorkspaceHeader, WorkspaceNav, WorkspaceOffline } from './workspace';
 import { DashboardOverview } from './dashboard';
+import { EmployeeProfile } from './employee-mobile';
+import './employee-mobile.css';
 import { PasswordField } from './password-field';
 import './styles.css';
 
@@ -23,7 +25,7 @@ function dashboardPage(role: Role) {
   const path = window.location.pathname;
   if ((role === 'admin' || role === 'employee') && ['/izin', '/laporan'].some((page) => path === '/dashboard/' + role + page)) return path;
   if (role === 'admin' && (path === employeeRoute || path === qrRoute)) return path;
-  if (role === 'employee' && path === attendanceRoute) return path;
+  if (role === 'employee' && (path === attendanceRoute || path === '/dashboard/employee/profil')) return path;
   return '/dashboard/' + role;
 }
 
@@ -91,6 +93,8 @@ function App() {
       : route === qrRoute ? 'QR presensi | SIPDES'
       : route === attendanceRoute ? 'Presensi pegawai | SIPDES'
       : route.endsWith('/izin') ? 'Pengajuan izin | SIPDES'
+      : route === '/dashboard/employee/laporan' ? 'Riwayat presensi | SIPDES'
+      : route === '/dashboard/employee/profil' ? 'Profil akun | SIPDES'
       : route.endsWith('/laporan') ? 'Laporan presensi | SIPDES'
       : session ? `Dasbor ${roleLabels[session.user.role]} | SIPDES` : 'Masuk | SIPDES';
   }, [session, view.kind]);
@@ -229,7 +233,7 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
   }, [id, role, onExpired]);
 
   return (
-    <div className="workspace-shell" data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}>
+    <div className="workspace-shell" data-role={role} data-employee-home={role === 'employee' && route === '/dashboard/employee' && access === 'ready'}>
       <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
       <WorkspaceHeader role={role} route={route} username={username} pending={pending} onLogout={onLogout} />
       <WorkspaceNav role={role} route={route} />
@@ -239,6 +243,8 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
         : route === attendanceRoute && access === 'ready' ? <EmployeeAttendance onExpired={onExpired} sessionError={error} />
         : route === '/dashboard/' + role + '/izin' && access === 'ready' ? <LeaveManagement admin={role === 'admin'} onExpired={onExpired} sessionError={error} />
         : route.endsWith('/laporan') && access === 'ready' ? <Reporting admin={role === 'admin'} onExpired={onExpired} sessionError={error} />
+        : route === '/dashboard/employee/profil' && access === 'ready' ? <EmployeeProfile username={username} pending={pending}
+          onExpired={onExpired} onLogout={onLogout} error={error} />
         : <main className="dashboard">
         {error && <p role="alert" className="notice error">{error}</p>}
         {access === 'loading' && <p role="status">Memuat dasbor…</p>}

@@ -92,7 +92,9 @@ export function AttendanceCamera({ mode, onQr, onPhoto, onClose }: {
   }
 
   return <section className="attendance-camera" aria-label={mode === 'qr' ? 'Pemindai QR' : 'Kamera swafoto'}>
-    <video ref={video} muted playsInline autoPlay aria-label={mode === 'qr' ? 'Pratinjau pemindai' : 'Pratinjau kamera'} />
+    <div className="attendance-camera-frame" data-mode={mode}>
+      <video ref={video} muted playsInline autoPlay aria-label={mode === 'qr' ? 'Pratinjau pemindai' : 'Pratinjau kamera'} />
+    </div>
     {message ? <p role="alert" className="notice error">{message}</p>
       : <p role="status">{ready ? (mode === 'qr' ? 'Arahkan kamera ke QR presensi.' : 'Posisikan wajah di tengah kamera.')
         : 'Menunggu kamera…'}</p>}
