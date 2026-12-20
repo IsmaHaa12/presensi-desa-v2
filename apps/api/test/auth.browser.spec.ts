@@ -313,10 +313,10 @@ test('mobile roster and dialogs fit the viewport and support labelled search and
   await expect(detail).toBeFocused();
 });
 
-async function attendanceEmployee(page: Page) {
+async function attendanceEmployee(page: Page, employeeCode?: string) {
   const username = 'synthetic-' + randomUUID();
   await db!.employee.create({ data: {
-    name: 'Pegawai Presensi Contoh', position: 'Staf Simulasi',
+    name: 'Pegawai Presensi Contoh', position: 'Staf Simulasi', employeeCode,
     user: { create: { username, passwordHash: await hashPassword(password), role: 'employee' } },
   } });
   await page.goto(origin);
@@ -599,12 +599,13 @@ test('workspace reflows across five widths with keyboard skip navigation and red
 
 test('employee app fits requested mobile widths and provides all six working destinations', async ({ page }) => {
   const folder = join(test.info().project.outputDir, 'workspace-screenshots');
+  const employeeCode = 'EMP-' + 'W'.repeat(32);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin);
   await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
   await expect(page.getByLabel('Nama pengguna')).toBeVisible();
   await page.screenshot({ path: join(folder, 'employee-01-login.png') });
-  await attendanceEmployee(page);
+  await attendanceEmployee(page, employeeCode);
 
   const routes = [
     ['', 'Presensi hari ini', '02-home'],
@@ -618,6 +619,7 @@ test('employee app fits requested mobile widths and provides all six working des
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     if (path === '') {
       await expect(page.getByRole('heading', { name: 'Pegawai Presensi Contoh', exact: true })).toBeVisible();
+      await expect(page.getByText(employeeCode, { exact: true })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Menu utama' }).getByRole('link')).toHaveCount(4);
       const overlaps = await page.locator('.employee-home-attendance').evaluate((card) => {
         const intro = document.querySelector('.employee-home-hero')!.getBoundingClientRect();

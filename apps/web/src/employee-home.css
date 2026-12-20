@@ -32,6 +32,7 @@
 }
 .employee-home-avatar svg { width: 1.68rem; height: 1.68rem; }
 .employee-home-greeting, .employee-home-code { margin: 0; font-size: .78rem; color: #d9e5f6; }
+.employee-home-code { overflow-wrap: anywhere; }
 .employee-home-identity h1 {
   margin: .08rem 0; font-size: 1.22rem; line-height: 1.2; letter-spacing: -.025em;
   overflow-wrap: anywhere;
