@@ -5,7 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   attendanceErrors, attendanceHistorySchema, qrChallengeSchema, receiptSchema, type AttendanceEvent, type Role,
 } from '@sipdes/contracts';
-import { leaveDetail, leaveErrors, leaveId, leavePage } from '@sipdes/contracts';
+import { attendanceReport, leaveDetail, leaveErrors, leaveId, leavePage } from '@sipdes/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -75,7 +75,7 @@ afterAll(async () => {
   }
 });
 
-async function actor(role: Role, employeeActive = true): Promise<Actor> {
+async function actor(role: Role, employeeActive = true, updatedAt?: Date): Promise<Actor> {
   const user = await db.user.create({ data: {
     username: 'synthetic-' + randomUUID(), passwordHash: 'fixture-no-password', role,
   } });
@@ -85,7 +85,7 @@ async function actor(role: Role, employeeActive = true): Promise<Actor> {
     } });
   }
   const employee = role === 'employee' ? await db.employee.create({
-    data: { userId: user.id, active: employeeActive, name: 'Pegawai Presensi Contoh', position: 'Simulasi' },
+    data: { userId: user.id, active: employeeActive, name: 'Pegawai Presensi Contoh', position: 'Simulasi', updatedAt },
   }) : undefined;
   const token = randomBytes(32).toString('base64url');
   await db.authSession.create({ data: {
@@ -493,4 +493,86 @@ it('rolls back approval and its day rows when the audit write fails', async () =
     await db.$executeRaw`ALTER TABLE ${audit} DROP CONSTRAINT no_leave_approval`;
   }
   await rejected(await decision(id),200);
+});
+
+async function report(who: Actor, from: string, to = from, employeeCode?: string) {
+  const search = new URLSearchParams({ from, to });
+  if (employeeCode) search.set('employeeCode', employeeCode);
+  const response = await get('/reports/attendance/' + (employeeCode ? 'employee' : 'mine') + '?' + search, who);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  return attendanceReport.parse(await response.json());
+}
+
+it('honors newly scheduled approved dates and retains original workdays after a holiday edit', async () => {
+  const staff = await actor('employee');
+  const from = '2025-03-17', to = '2025-03-19';
+  await shift(from);
+  const id = await newRequest(staff, { ...leaveInput(), startDate: from, endDate: to });
+  await rejected(await decision(id), 200);
+  expect((await readDetail(id, staff)).days).toEqual([from]);
+  await rejected(await json('/holidays', admin, { date: from, label: 'Libur simulasi perubahan' }), 204);
+  await shift('2025-03-18');
+  const result = await report(staff, from, to);
+  expect(result.days.map((day) => day.status)).toEqual(['leave', 'leave', 'off']);
+  expect(result.counts).toMatchObject({ leave: 2, absent: 0, off: 1 });
+  expect((await readDetail(id, staff)).days).toEqual([from]);
+});
+
+it('retains completed leave coverage but releases dates from the Jakarta revocation day', async () => {
+  const staff = await actor('employee');
+  const [server] = await db.$queryRaw<{ today: string; yesterday: string }[]>`
+    SELECT to_char(d, 'YYYY-MM-DD') AS today, to_char(d - 1, 'YYYY-MM-DD') AS yesterday
+    FROM (SELECT (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS d) clock
+  `;
+  await shift(server.yesterday);
+  await shift(server.today);
+  const id = await newRequest(staff, { ...leaveInput(), startDate: server.yesterday, endDate: server.today });
+  await rejected(await decision(id), 200);
+  await rejected(await decision(id, 'revoke', 'Alasan koreksi simulasi'), 200);
+  const result = await report(staff, server.yesterday, server.today);
+  expect(result.days.map((day) => day.status)).toEqual(['leave', 'pending']);
+  const detail = await readDetail(id, staff);
+  expect(detail).toMatchObject({ status: 'cancelled', days: [], revokedWorkdays: [server.yesterday, server.today] });
+  expect(JSON.stringify(result)).not.toContain('Alasan koreksi simulasi');
+});
+
+it('reconciles attendance, rejected leave, pending leave and unknown employment', async () => {
+  const staff = await actor('employee', true, new Date('2025-01-01T00:00:00Z'));
+  const worker = await db.employee.findUniqueOrThrow({ where: { id: staff.employeeId }, select: { employeeCode: true } });
+  const days = ['2025-05-12', '2025-05-13', '2025-05-14', '2025-05-15', '2025-05-16'];
+  for (const day of days.slice(0, 4)) await shift(day);
+  for (const [index, status] of ['present', 'late'].entries()) {
+    const start = new Date(days[index] + 'T01:00:00Z');
+    await db.attendance.create({ data: { employeeId: staff.employeeId!, businessDate: dateOnly(days[index]),
+      checkInAt: new Date(start.getTime() + (index ? 600_000 : 0)), scheduledStartAt: start,
+      scheduledEndAt: new Date(days[index] + 'T09:00:00Z'), graceMinutes: 5, status: status as 'present' | 'late' } });
+  }
+  const rejectedId = await newRequest(staff, { ...leaveInput(), startDate: days[2], endDate: days[2] });
+  await rejected(await decision(rejectedId, 'reject', 'Simulasi penolakan'), 200);
+  await newRequest(staff, { ...leaveInput(), startDate: days[3], endDate: days[3] });
+  const result = await report(admin, days[0], days[4], worker.employeeCode);
+  expect(result.days.map((day) => day.status)).toEqual(['present', 'late', 'absent', 'absent', 'off']);
+  expect(result.counts).toEqual({ present: 1, late: 1, leave: 0, absent: 2, off: 1, pending: 0, unknown: 0 });
+  await db.employee.update({ where: { id: staff.employeeId }, data: { active: false } });
+  expect((await report(admin, days[2], days[2], worker.employeeCode)).days[0].status).toBe('unknown');
+});
+
+it('requires the appropriate session and keeps reports scoped to one employee', async () => {
+  const staff = await actor('employee'), other = await actor('employee'), supervisor = await actor('supervisor');
+  const row = await db.employee.findUniqueOrThrow({ where: { id: other.employeeId } });
+  const range = '?from=2025-05-17&to=2025-05-17';
+  const mine = '/reports/attendance/mine' + range;
+  const query = '/reports/attendance/employee' + range + '&employeeCode=' + row.employeeCode;
+  await rejected(await get(mine), 401);
+  await rejected(await get(mine, supervisor), 403);
+  await rejected(await get(query, staff), 403);
+  await rejected(await get(mine + '&employeeCode=' + row.employeeCode, staff), 400);
+  await rejected(await get('/reports/attendance/mine?from=2025-01-01&to=2025-02-01', staff), 400);
+  await rejected(await get('/reports/attendance/mine?from=2025-05-18&to=2025-05-17', staff), 400);
+  expect((await report(staff, '2025-05-17')).employee.employeeCode).not.toBe(row.employeeCode);
+  expect((await report(admin, '2025-05-17', '2025-05-17', row.employeeCode)).employee.employeeCode).toBe(row.employeeCode);
+  const unverified = await actor('admin');
+  await db.authSession.updateMany({ where: { userId: unverified.id }, data: { mfaVerifiedAt: null } });
+  await rejected(await get(query, unverified), 401);
 });

@@ -451,6 +451,13 @@ test('mobile employee submits and reads the decision of an MFA administrator on 
     await expect(staff.getByText('Disetujui', { exact: true })).toBeVisible();
     expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await staff.screenshot({ path: join(test.info().project.outputDir, 'leave-screenshots', 'riwayat-ponsel.png'), fullPage: true });
+    await staff.getByRole('link', { name: 'Laporan presensi' }).click();
+    await staff.getByLabel('Tanggal mulai').fill('2042-02-04');
+    await staff.getByLabel('Tanggal selesai').fill('2042-02-04');
+    await staff.getByRole('button', { name: 'Tampilkan laporan' }).click();
+    const details = staff.getByRole('list', { name: 'Rincian presensi harian' });
+    await expect(details.getByText('Izin disetujui', { exact: true })).toBeVisible();
+    expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally { await staff.close(); }
 });
 

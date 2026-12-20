@@ -2,7 +2,7 @@ name: Foundation gate
 
 on:
   push:
-    branches: [phase-1/foundation, phase-2/employee-management, phase-3/attendance-engine, phase-4/leave-management, main]
+    branches: [phase-1/foundation, phase-2/employee-management, phase-3/attendance-engine, phase-4/leave-management, phase-5/reporting, main]
   pull_request:
     branches: [main]
 
