@@ -25,18 +25,6 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'workspace-preview-cache-policy',
-      configurePreviewServer(server) {
-        server.middlewares.use((request, response, next) => {
-          const path = request.url?.split('?')[0];
-          if (path === '/sw.js' || request.headers.accept?.includes('text/html')) {
-            response.setHeader('Cache-Control', 'no-store');
-          }
-          next();
-        });
-      },
-    },
-    {
       name: 'production-content-security-policy',
       apply: 'build',
       transformIndexHtml: () => [{
@@ -56,6 +44,10 @@ export default defineConfig({
   preview: {
     ...localServer,
     port: 4173,
-    headers: { ...localServer.headers, 'Content-Security-Policy': `${contentPolicy}; frame-ancestors 'none'` },
+    headers: {
+      ...localServer.headers,
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': `${contentPolicy}; frame-ancestors 'none'`,
+    },
   },
 });

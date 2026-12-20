@@ -82,7 +82,7 @@ test.beforeAll(async () => {
           void readFile(join(root, 'dist/sw.js'), 'utf8').then((worker) => {
             response.setHeader('Content-Type', 'text/javascript');
             response.setHeader('Cache-Control', 'no-store');
-            response.end(worker.replace('sipdes-public-v1', 'sipdes-public-v2'));
+            response.end(worker.replace("CACHE_PREFIX + 'v1'", "CACHE_PREFIX + 'v2'"));
           }, next);
         });
       },
@@ -590,6 +590,8 @@ test('worker updates wait while the current workspace is open', async ({ page })
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   testWorkerUpdate = true;
   try {
+    const updatedScript = await page.request.get(origin + '/sw.js');
+    expect(await updatedScript.text()).toContain("CACHE_PREFIX + 'v2'");
     await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe('installed');
     await expect(page.getByRole('complementary', { name: 'Pembaruan aplikasi' })).toContainText('Pembaruan tersedia.');
