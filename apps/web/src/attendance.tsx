@@ -6,6 +6,7 @@ import { attendanceErrorText, attendanceHistory, makeChallenge, revokeChallenge,
 import { AttendanceCamera } from './attendance-camera';
 import { Icon } from './icons';
 import { EmployeePageHeading } from './employee-mobile';
+import { AdminPageHeading } from './workspace';
 import './attendance.css';
 
 const eventLabels = { check_in: 'Masuk', check_out: 'Pulang' };
@@ -87,13 +88,13 @@ export function AdminAttendance({ onExpired, sessionError }: PageProps) {
     }
   }
 
-  return <main className="attendance-workspace">
-    <h1>QR presensi</h1>
+  return <main className="attendance-workspace admin-page">
+    <AdminPageHeading title="QR presensi" description="Tampilkan kode di monitor kantor agar pegawai dapat memindainya." />
     {(sessionError || message) && <p role="alert" className="notice error">{sessionError || message}</p>}
     <div className="attendance-admin">
       <section className="attendance-panel" aria-label="Pengaturan QR">
         <EventSelect event={event} onChange={setEvent} disabled={busy} />
-        <p>Tampilkan QR kepada pegawai untuk dipindai. Kode berlaku 90 detik.</p>
+        <p>Kode berlaku selama 90 detik setelah dibuat.</p>
         <div className="attendance-actions">
           <button type="button" className="with-icon" onClick={() => void act(true)} disabled={busy}>
             <Icon name="scan" />{busy ? 'Memproses…' : 'Buat QR'}
@@ -106,9 +107,13 @@ export function AdminAttendance({ onExpired, sessionError }: PageProps) {
         {challenge && seconds > 0 ? <>
           <h2>QR {eventLabels[challenge.purpose]}</h2>
           <QrSymbol challenge={challenge} />
-          <p>Berlaku hingga {timeText(challenge.expiresAt)} · {seconds} detik</p>
+          <p className="admin-qr-validity">Berlaku hingga <time dateTime={challenge.expiresAt}>{timeText(challenge.expiresAt)}</time>
+            <strong>{seconds} detik</strong></p>
           <details><summary>Kode alternatif</summary><code>{challenge.token}</code></details>
-        </> : <p role="status">{challenge ? 'QR kedaluwarsa. Buat QR baru.' : 'Belum ada QR aktif.'}</p>}
+        </> : <div className="admin-qr-empty">
+          <Icon name="scan" />
+          <p role="status">{challenge ? 'QR kedaluwarsa. Buat QR baru.' : 'Belum ada QR aktif.'}</p>
+        </div>}
       </section>
     </div>
   </main>;

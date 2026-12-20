@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '@sipdes/contracts';
 import { Icon, type IconName } from './icons';
 
 export const roleLabels: Record<Role, string> = { admin: 'Administrator', supervisor: 'Penyelia', employee: 'Pegawai' };
+export const adminSecurityRoute = '/dashboard/admin/akun';
 type Destination = { href: string; label: string; short: string; icon: IconName; primary?: boolean };
 const destinations: Record<Role, Destination[]> = {
   admin: [
@@ -21,7 +22,15 @@ const destinations: Record<Role, Destination[]> = {
 };
 
 export function pageTitle(role: Role, route: string) {
+  if (role === 'admin' && route === adminSecurityRoute) return 'Keamanan akun';
   return destinations[role].find(({ href }) => href === route)?.label ?? (role === 'admin' ? 'Dasbor' : 'Ringkasan');
+}
+
+export function AdminPageHeading({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+  return <header className="admin-page-heading">
+    <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+    {children}
+  </header>;
 }
 
 export function Brand({ subtitle = 'Ruang Kerja Desa', civic = false }: { subtitle?: string; civic?: boolean }) {
@@ -68,7 +77,10 @@ export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
   }, [expanded]);
   return <header className="workspace-header">
     <div className="header-brand"><Brand civic={role === 'admin'} subtitle={role === 'supervisor' ? undefined : 'Sistem Presensi Desa'} /></div>
-    <div className="workspace-context"><span>Ruang Kerja Desa</span><Icon name="chevron" /><strong>{pageTitle(role, route)}</strong></div>
+    <div className="workspace-context">
+      {role === 'admin' && route !== '/dashboard/admin' ? <a href="/dashboard/admin">Ruang kerja</a> : <span>Ruang Kerja Desa</span>}
+      <Icon name="chevron" /><strong>{pageTitle(role, route)}</strong>
+    </div>
     <div ref={control} className="account-menu" onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
     }} onKeyDown={(event) => {
@@ -86,6 +98,8 @@ export function WorkspaceHeader({ role, username, route, pending, onLogout }: {
       <div id="workspace-account-panel" className="account-panel" hidden={!expanded}>
         <strong>{username}</strong>
         <span>{roleLabels[role]} · Lingkungan uji</span>
+        {role === 'admin' && <a className="admin-account-link" href={adminSecurityRoute}
+          aria-current={route === adminSecurityRoute ? 'page' : undefined}><Icon name="shield" />Keamanan akun</a>}
         <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
           <Icon name="logout" />{pending ? 'Sedang keluar…' : 'Keluar'}
         </button>

@@ -1,0 +1,204 @@
+.workspace-shell[data-role="admin"] .admin-page {
+  --navy: var(--admin-navy);
+  --ink: var(--admin-ink);
+  --muted: var(--admin-muted);
+  --line: var(--admin-line);
+  --surface-muted: #edf2f8;
+  --focus: var(--admin-focus);
+  --radius: .65rem;
+  width: min(100%, 74rem);
+  margin: auto;
+  padding: var(--admin-gutter);
+  color: var(--admin-ink);
+}
+
+.admin-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+  margin-bottom: 1rem;
+}
+.admin-page .admin-page-heading h1 { margin: 0; font-size: clamp(1.4rem, 2.5vw, 2rem); letter-spacing: -.028em; }
+.admin-page-heading p { margin: .35rem 0 0; color: var(--admin-muted); font-size: .9rem; }
+
+.admin-page :is(.admin-panel, .employee-panel, .leave-panel, .attendance-panel, dialog) {
+  border: 1px solid var(--admin-line);
+  border-radius: var(--admin-radius);
+  background: white;
+  box-shadow: var(--admin-shadow);
+}
+.admin-page :is(.admin-panel, .leave-panel, .attendance-panel) { padding: 1rem; min-width: 0; }
+.admin-page :is(.admin-panel, .leave-panel, .attendance-panel) h2 { margin-top: 0; font-size: 1.12rem; }
+.admin-page :is(input, select, textarea) { min-width: 0; }
+.admin-page :is(.employee-filters input, .employee-filters select, .employee-dialog input, .leave-dialog textarea) {
+  border-color: var(--control-line);
+  border-radius: var(--radius);
+}
+.admin-page :is(.employee-filters, .leave-filters) { gap: .7rem; }
+.admin-page :is(.employee-filters, .employee-pagination) { padding: .85rem 1rem; }
+.admin-page .employee-status-filter { min-width: min(100%, 10rem); }
+.admin-page button, .admin-page dialog button { border-radius: var(--radius); }
+.admin-page button.secondary { border-color: var(--control-line); }
+.admin-page .password-entry input { min-height: 2.875rem; }
+
+.admin-page :is(.employee-table, .admin-data-table) {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: .88rem;
+  text-align: start;
+}
+.admin-page :is(.employee-table, .admin-data-table) th,
+.admin-page :is(.employee-table, .admin-data-table) td {
+  padding: .54rem .65rem;
+  border-bottom: 1px solid var(--admin-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.admin-page :is(.employee-table, .admin-data-table) thead { color: var(--admin-ink); background: #edf2f8; }
+.admin-page :is(.employee-table, .admin-data-table) thead th { font-size: .79rem; }
+.admin-page :is(.employee-table, .admin-data-table) th:first-child { width: 35%; }
+.admin-page :is(.employee-table, .admin-data-table) small { display: block; margin-top: .15rem; color: var(--admin-muted); }
+.admin-page :is(.employee-table, .admin-data-table) tbody tr:last-child > * { border-bottom: 0; }
+.admin-page .employee-table th:first-child { padding-inline-start: 1rem; }
+.admin-page .employee-table .employee-row-action { width: 6.2rem; }
+.admin-page :is(.employee-row-action, .admin-leave-table td:last-child) button { white-space: nowrap; overflow-wrap: normal; }
+.admin-page .employee-table .employee-position-mobile,
+.admin-page .admin-leave-period-mobile { display: none; }
+.admin-page .employment-status { border-radius: 1rem; }
+.admin-page .status-label { border-radius: .7rem; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.admin-page .status-label:is([data-status="pending"], [data-status="late"]) { background: #fbedd0; color: #6b440b; }
+.admin-page .status-label[data-status="cancelled"] { background: #e7edf5; color: #374a62; }
+
+.admin-page dialog {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.admin-page dialog h2 { font-size: 1.2rem; letter-spacing: -.02em; }
+.admin-page .employee-dialog-heading { padding-bottom: .65rem; border-bottom: 1px solid var(--admin-line); }
+.admin-page :is(.employee-detail, .leave-dialog dl) {
+  padding: .75rem;
+  border-radius: .65rem;
+  background: #f4f6fa;
+}
+.admin-page :is(.employee-detail dt, .leave-dialog dt) { color: var(--admin-muted); }
+.admin-page :is(.employee-dialog-actions, .leave-dialog .leave-actions) { gap: .5rem; }
+
+.admin-page .attendance-admin {
+  grid-template-columns: minmax(14rem, .85fr) minmax(0, 1.55fr);
+  align-items: start;
+}
+.admin-page .attendance-event-choice .attendance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-page .attendance-event-choice [aria-pressed="true"] { background: var(--admin-navy); border-color: var(--admin-navy); }
+.admin-page .attendance-symbol {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 17rem;
+  background: #fff;
+}
+.admin-page .attendance-qr { width: min(100%, 29rem); }
+.admin-page .attendance-symbol summary { min-height: 2.75rem; align-content: center; }
+.admin-page .attendance-symbol details { max-width: 100%; min-width: 0; }
+.admin-qr-empty { display: grid; justify-items: center; gap: .6rem; color: var(--admin-muted); }
+.workspace-shell[data-role="admin"] .admin-qr-empty svg {
+  width: 3.4rem;
+  height: 3.4rem;
+  padding: .85rem;
+  border-radius: .75rem;
+  background: #e7f0fb;
+  color: #1a416f;
+}
+.admin-qr-validity { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem; color: var(--admin-muted); }
+.admin-qr-validity strong {
+  padding: .24rem .6rem;
+  border-radius: 1rem;
+  background: #e5f4eb;
+  color: #15573c;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page .leave-filters { display: grid; grid-template-columns: minmax(9rem, 1.3fr) repeat(2, minmax(8rem, 1fr)) auto; }
+.admin-page .leave-filters label { width: auto; min-width: 0; }
+.admin-page .leave-filters input[type="date"] { padding-inline: .5rem; }
+.admin-page .leave-filters input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: start; }
+.admin-page .admin-leave-table { margin-block: .8rem; }
+.admin-page .admin-leave-table th:last-child { width: 6.2rem; }
+.admin-page nav.leave-actions { margin-top: .65rem; }
+
+.admin-report-lookup { margin-top: .65rem; }
+.admin-report-lookup summary, .admin-security summary {
+  width: fit-content;
+  min-height: 2.75rem;
+  align-content: center;
+  cursor: pointer;
+  color: #1a416f;
+  font-weight: 700;
+}
+.admin-report-lookup form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; max-width: 33rem; }
+.admin-report-lookup ul { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; gap: .3rem; }
+.admin-report-lookup li button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .22rem .7rem;
+  text-align: start;
+  width: min(100%, 33rem);
+  overflow-wrap: anywhere;
+}
+.admin-report-lookup span, .admin-report-empty { color: var(--admin-muted); }
+.admin-report [aria-labelledby="report-person"] > p { margin: .25rem 0 .65rem; color: var(--admin-muted); }
+.admin-page .report-totals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .5rem;
+  margin-bottom: 0;
+  border: 0;
+}
+.admin-page .report-totals > div { min-width: 0; border-radius: .7rem; background: #edf2f8; }
+.admin-page .report-totals dt { color: inherit; overflow-wrap: anywhere; }
+.admin-page .report-totals > div:is([data-status="present"], [data-status="leave"]) { background: #e5f4eb; color: #15573c; }
+.admin-page .report-totals > div:is([data-status="late"], [data-status="pending"]) { background: #fbedd0; color: #6b440b; }
+.admin-page .report-totals > div[data-status="absent"] { background: #fff0ef; color: #84242c; }
+.admin-report-records .admin-data-table td:nth-child(2),
+.admin-report-records .admin-data-table td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.admin-page .admin-security { max-width: 36rem; }
+
+@media (max-width: 55rem) {
+  .workspace-shell[data-role="admin"] .admin-page {
+    padding-inline: max(var(--admin-gutter), env(safe-area-inset-left)) max(var(--admin-gutter), env(safe-area-inset-right));
+  }
+}
+
+@media (max-width: 43rem) {
+  .admin-page .admin-data-table th, .admin-page .admin-data-table td,
+  .admin-page .employee-table th, .admin-page .employee-table td { padding-inline: .4rem; }
+  .admin-page .employee-table th:first-child { width: auto; padding-inline-start: .6rem; }
+  .admin-page .employee-table .employee-row-action, .admin-page .admin-leave-table th:last-child { width: 4.85rem; }
+  .admin-page .employee-table .employee-row-action button, .admin-page .admin-leave-table button { padding-inline: .45rem; }
+  .admin-page .employee-table th:nth-child(3) { width: 5.25rem; }
+  .admin-page .employment-status { gap: .25rem; padding-inline: .32rem; font-size: .77rem; }
+  .admin-page .employee-table .employee-position-mobile, .admin-page .admin-leave-period-mobile { display: block; }
+  .admin-page .admin-leave-period { display: none; }
+  .admin-page .admin-leave-table th:first-child { width: auto; }
+  .admin-page .admin-leave-table th:nth-last-child(2) { width: 6rem; }
+  .admin-page .admin-leave-table .status-label { padding-inline: .35rem; font-size: .79rem; overflow-wrap: normal; }
+  .admin-page .attendance-symbol { min-height: 13rem; }
+  .admin-page .leave-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .admin-page .leave-filters :is(label:first-child, button) { grid-column: 1 / -1; }
+  .admin-page .leave-filters button { width: 100%; }
+  .admin-page.admin-report .leave-panel { padding: .75rem; margin-bottom: .75rem; }
+  .admin-page.admin-report .leave-panel h2 { margin-bottom: .55rem; }
+  .admin-page .report-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .admin-page .report-totals > div { padding: .45rem; }
+  .admin-page .report-totals dt { font-size: .76rem; line-height: 1.25; }
+}
+
+@media (390px <= width <= 43rem) {
+  .admin-page .report-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

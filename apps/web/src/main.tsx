@@ -8,13 +8,14 @@ import { LeaveManagement } from './leave';
 import { Reporting } from './reporting';
 import { MfaRevocation, MfaVerification } from './mfa';
 import { PwaUpdate } from './pwa';
-import { Brand, roleLabels, WorkspaceHeader, WorkspaceNav, WorkspaceOffline } from './workspace';
+import { AdminPageHeading, adminSecurityRoute, Brand, roleLabels, WorkspaceHeader, WorkspaceNav, WorkspaceOffline } from './workspace';
 import { DashboardOverview } from './dashboard';
 import { EmployeeProfile } from './employee-mobile';
 import { Icon } from './icons';
 import './employee-mobile.css';
 import { PasswordField } from './password-field';
 import './styles.css';
+import './admin-pages.css';
 
 
 const expiredMessage = 'Sesi berakhir. Silakan masuk kembali.';
@@ -25,7 +26,7 @@ const attendanceRoute = '/dashboard/employee/presensi';
 function dashboardPage(role: Role) {
   const path = window.location.pathname;
   if ((role === 'admin' || role === 'employee') && ['/izin', '/laporan'].some((page) => path === '/dashboard/' + role + page)) return path;
-  if (role === 'admin' && (path === employeeRoute || path === qrRoute)) return path;
+  if (role === 'admin' && (path === employeeRoute || path === qrRoute || path === adminSecurityRoute)) return path;
   if (role === 'employee' && (path === attendanceRoute || path === '/dashboard/employee/profil')) return path;
   return '/dashboard/' + role;
 }
@@ -92,6 +93,7 @@ function App() {
     if (window.location.pathname !== route) window.history.replaceState(null, '', route);
     document.title = route === employeeRoute ? 'Data pegawai | SIPDES'
       : route === qrRoute ? 'QR presensi | SIPDES'
+      : route === adminSecurityRoute ? 'Keamanan akun | SIPDES'
       : route === attendanceRoute ? 'Presensi pegawai | SIPDES'
       : route.endsWith('/izin') ? 'Pengajuan izin | SIPDES'
       : route === '/dashboard/employee/laporan' ? 'Riwayat presensi | SIPDES'
@@ -252,6 +254,14 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
       <div className="workspace-content" id="workspace-main" tabIndex={-1}>
       {route === employeeRoute && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
         : route === qrRoute && access === 'ready' ? <AdminAttendance onExpired={onExpired} sessionError={error} />
+        : route === adminSecurityRoute && access === 'ready' ? <main className="admin-page">
+          <AdminPageHeading title="Keamanan akun" />
+          {error && <p role="alert" className="notice error">{error}</p>}
+          <section className="admin-panel security-settings admin-security" aria-labelledby="admin-mfa-title">
+            <h2 id="admin-mfa-title">Autentikasi multifaktor</h2>
+            <MfaRevocation onRevoked={onMfaRevoked} />
+          </section>
+        </main>
         : route === attendanceRoute && access === 'ready' ? <EmployeeAttendance onExpired={onExpired} sessionError={error} />
         : route === '/dashboard/' + role + '/izin' && access === 'ready' ? <LeaveManagement admin={role === 'admin'} onExpired={onExpired} sessionError={error} />
         : route.endsWith('/laporan') && access === 'ready' ? <Reporting admin={role === 'admin'} onExpired={onExpired} sessionError={error} />
@@ -269,10 +279,6 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
               <p>Simpan kode ini secara aman. Setiap kode hanya dapat digunakan sekali.</p>
               <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
               <button type="button" onClick={onDismissCodes}>Tutup kode</button>
-            </section>}
-            {role === 'admin' && <section className="overview-panel security-settings" aria-labelledby="security-title">
-              <h2 id="security-title">Keamanan akun</h2>
-              <MfaRevocation onRevoked={onMfaRevoked} />
             </section>}
           </>
         )}

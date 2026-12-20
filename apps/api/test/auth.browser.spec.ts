@@ -326,12 +326,18 @@ async function attendanceEmployee(page: Page, employeeCode?: string) {
 }
 
 test('administrator displays and revokes a QR without publishing the token in a screenshot', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.setViewportSize({ width: 1366, height: 768 });
   await signInAdministrator(page);
   await page.getByRole('link', { name: 'QR presensi', exact: true }).click();
   await page.getByRole('button', { name: 'Buat QR' }).click();
-  await expect(page.getByRole('img', { name: 'QR presensi Masuk' })).toBeVisible();
+  const qr = page.getByRole('img', { name: 'QR presensi Masuk' });
+  await expect(qr).toBeVisible();
   await expect(page.getByText(/detik$/)).toBeVisible();
+  const folder = join(test.info().project.outputDir, 'workspace-screenshots');
+  await page.screenshot({ path: join(folder, 'administrator-qr-active-desktop.png'), mask: [qr], maskColor: '#e1e7ef' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('region', { name: 'Tampilan QR' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(folder, 'administrator-qr-active-mobile.png'), mask: [qr], maskColor: '#e1e7ef' });
   await page.getByRole('button', { name: 'Cabut QR' }).click();
   await expect(page.getByRole('status')).toHaveText('Belum ada QR aktif.');
   await page.screenshot({ path: join(test.info().project.outputDir, 'attendance-screenshots', 'qr-administrator.png') });
@@ -513,6 +519,21 @@ test('mobile employee submits and reads the decision of an MFA administrator on 
     const details = staff.getByRole('list', { name: 'Rincian presensi harian' });
     await expect(details.getByText('Izin disetujui', { exact: true })).toBeVisible();
     expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await page.getByLabel('Status', { exact: true }).selectOption('approved');
+    await page.getByRole('button', { name: 'Terapkan' }).click();
+    await page.getByRole('button', { name: /Detail pengajuan/ }).click();
+    await dialog.getByRole('button', { name: 'Cabut persetujuan' }).click();
+    const reason = dialog.getByLabel('Alasan keputusan');
+    await expect(reason).toHaveAttribute('required', '');
+    await reason.fill('Pembatalan untuk pengujian sintetis');
+    await dialog.getByRole('button', { name: 'Konfirmasi' }).click();
+    await expect(page.getByText('Status pengajuan diperbarui.')).toBeVisible();
+    await page.getByLabel('Status', { exact: true }).selectOption('cancelled');
+    await page.getByRole('button', { name: 'Terapkan' }).click();
+    await expect(page.getByRole('table', { name: 'Pengajuan izin pegawai' })).toContainText('Dibatalkan / dicabut');
+    await page.getByRole('button', { name: /Detail pengajuan/ }).click();
+    await expect(dialog.getByText('Dicabut', { exact: true })).toBeVisible();
   } finally { await staff.close(); }
 });
 
@@ -537,7 +558,7 @@ test('workspace reflows across five widths with keyboard skip navigation and red
   for (const [index, name] of ['Pegawai Simulasi Satu', 'Pegawai Simulasi Dua'].entries()) {
     const startDate = dateOnly(businessDay(new Date(Date.now() + (index + 1) * 86_400_000)));
     await db!.employee.create({ data: {
-      name, position: 'Staf Simulasi',
+      name, position: 'Staf Simulasi', employeeCode: 'SIM-DASBOR-' + (index + 1),
       leaveRequests: { create: { startDate, endDate: startDate, category: 'izin', reason: 'Data uji dasbor.' } },
     } });
   }
@@ -575,17 +596,52 @@ test('workspace reflows across five widths with keyboard skip navigation and red
   await expect(page.getByRole('link', { name: 'Lewati ke konten' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#workspace-main')).toBeFocused();
+  const accountMenu = page.getByRole('button', { name: 'Menu akun' });
+  await accountMenu.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const accountSecurity = page.getByRole('link', { name: 'Keamanan akun', exact: true });
+  await expect(accountSecurity).toBeFocused();
+  expect(await accountSecurity.evaluate((link) => getComputedStyle(link).outlineStyle)).toBe('solid');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Keamanan akun', exact: true })).toBeVisible();
+  await page.getByText('Cabut MFA', { exact: true }).click();
+  await expect(page.getByLabel('Kata sandi saat ini')).toBeVisible();
+  await expect(page.getByLabel('Kode verifikasi', { exact: true })).toHaveAttribute('required', '');
+
+  await page.goto(origin + '/dashboard/admin/laporan');
+  await page.getByText('Cari kode pegawai', { exact: true }).click();
+  const lookup = page.getByRole('search', { name: 'Cari pegawai untuk laporan' });
+  await lookup.getByLabel('Nama atau nomor pegawai').fill('SIM-DASBOR-1');
+  await lookup.getByRole('button', { name: 'Cari', exact: true }).click();
+  await page.getByRole('list', { name: 'Hasil pencarian pegawai' }).getByRole('button', { name: /Pegawai Simulasi Satu/ }).click();
+  await expect(page.getByLabel('Kode pegawai')).toBeFocused();
+  await expect(page.getByLabel('Kode pegawai')).toHaveValue('SIM-DASBOR-1');
+  await page.getByLabel('Tanggal mulai').fill('2041-01-01');
+  await page.getByLabel('Tanggal selesai').fill('2041-02-01');
+  await page.getByRole('button', { name: 'Tampilkan laporan' }).click();
+  await expect(page.getByRole('alert')).toContainText('Pilih paling banyak 31 hari.');
 
   const adminPages = [
-    ['', 'Dasbor Administrator'], ['/pegawai', 'Data pegawai'], ['/presensi', 'QR presensi'],
-    ['/izin', 'Daftar pengajuan izin'], ['/laporan', 'Laporan presensi'],
-  ];
+    ['', 'Dasbor Administrator', 'administrator'], ['/pegawai', 'Data pegawai', 'administrator-employees'],
+    ['/presensi', 'QR presensi', 'administrator-qr'], ['/izin', 'Daftar pengajuan izin', 'administrator-leave'],
+    ['/laporan', 'Laporan presensi', 'administrator-report'], ['/akun', 'Keamanan akun', 'administrator-security'],
+  ] as const;
   for (const width of [360, 390, 768, 1024, 1366]) {
     const height = width === 390 ? 844 : 768;
     await page.setViewportSize({ width, height });
-    for (const [path, heading] of adminPages) {
+    for (const [path, heading, filename] of adminPages) {
       await page.goto(origin + '/dashboard/admin' + path);
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      if (path === '') await expect(requests).toContainText('Pegawai Simulasi Satu');
+      if (path === '/pegawai') await expect(page.getByRole('table', { name: 'Data pegawai' })).toBeVisible();
+      if (path === '/izin') await expect(page.getByRole('table', { name: 'Pengajuan izin pegawai' })).toContainText('Pegawai Simulasi Satu');
+      if (path === '/laporan') {
+        await page.getByLabel('Kode pegawai').fill('SIM-DASBOR-1');
+        await page.getByRole('button', { name: 'Tampilkan laporan' }).click();
+        await expect(page.getByRole('table', { name: 'Rincian presensi harian' })).toBeVisible();
+      }
+      if (path === '/akun') await page.getByText('Cabut MFA', { exact: true }).click();
       const geometry = await page.locator('#workspace-main').evaluate((content) => {
         const navigation = document.querySelector('.workspace-rail')!;
         const nav = navigation.getBoundingClientRect();
@@ -594,20 +650,32 @@ test('workspace reflows across five widths with keyboard skip navigation and red
           fits: document.documentElement.scrollWidth <= innerWidth && content.scrollWidth <= content.clientWidth + 1,
           touchTargets: Array.from(navigation.querySelectorAll('a')).every((link) =>
             link.clientHeight >= 44 && link.clientWidth >= 44),
+          controls: Array.from(content.querySelectorAll('button, summary'))
+            .filter((control) => control.getClientRects().length > 0)
+            .every((control) => control.getBoundingClientRect().height >= 44),
           bottom: nav.bottom,
           clearOfTabs: bounds.bottom <= nav.top + 1,
         };
       });
       expect(geometry.fits, path + ' at ' + width).toBe(true);
       expect(geometry.touchTargets).toBe(true);
+      expect(geometry.controls, path + ' controls at ' + width).toBe(true);
       if (width <= 768) {
         expect(geometry.clearOfTabs).toBe(true);
         expect(Math.abs(geometry.bottom - height)).toBeLessThanOrEqual(1);
       }
-      if (path === '' && (width === 390 || width === 1366)) {
-        await expect(requests).toContainText('Pegawai Simulasi Satu');
-        const filename = width === 390 ? 'administrator-mobile.png' : 'administrator-desktop.png';
-        await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', filename) });
+      if (width === 390 || width === 1366) {
+        const device = width === 390 ? 'mobile' : 'desktop';
+        const folder = join(test.info().project.outputDir, 'workspace-screenshots');
+        await page.screenshot({ path: join(folder, filename + '-' + device + '.png') });
+        if (path === '/pegawai') {
+          const add = page.getByRole('button', { name: 'Tambah pegawai' });
+          await add.click();
+          await expect(page.getByRole('dialog', { name: 'Tambah pegawai' })).toBeVisible();
+          await page.screenshot({ path: join(folder, 'administrator-employee-dialog-' + device + '.png') });
+          await page.keyboard.press('Escape');
+          await expect(add).toBeFocused();
+        }
       }
     }
   }

@@ -6,6 +6,7 @@ import {
 } from './employee-api';
 import { Icon } from './icons';
 import { PasswordField } from './password-field';
+import { AdminPageHeading } from './workspace';
 import './employees.css';
 
 type Mode = { kind: 'create' } | { kind: 'detail'; id: string }
@@ -57,13 +58,12 @@ export function EmployeeManagement({ onExpired, sessionError }: { onExpired: () 
     setRevision((value) => value + 1);
   }
 
-  return <main className="employee-workspace">
-    <header className="employee-page-heading">
-      <h1>Data pegawai</h1>
+  return <main className="employee-workspace admin-page">
+    <AdminPageHeading title="Data pegawai">
       <button type="button" className="with-icon" onClick={() => { setNotice(''); setMode({ kind: 'create' }); }}>
         <Icon name="plus" />Tambah pegawai
       </button>
-    </header>
+    </AdminPageHeading>
     {sessionError && <p role="alert" className="notice error">{sessionError}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
 

@@ -7,7 +7,7 @@
   --admin-focus: #1d62aa;
   --admin-radius: 1rem;
   --admin-gutter: clamp(1rem, 2.75vw, 2.25rem);
-  --admin-shadow: 0 5px 13px #101f3619, 0 1px 3px #101f360a;
+  --admin-shadow: 0 1px 3px #101f360b;
   background: var(--admin-navy);
 }
 
@@ -20,9 +20,10 @@
 
 .workspace-shell[data-role="admin"] .workspace-context,
 .workspace-shell[data-role="admin"] .workspace-context strong { color: #e5edf8; }
-.workspace-shell[data-admin-home="true"] .workspace-context,
 .workspace-shell[data-role="admin"] .account-trigger > svg,
 .workspace-shell[data-role="admin"] .account-role { display: none; }
+.workspace-shell[data-role="admin"] .workspace-context a { color: #e5edf8; }
+.workspace-shell[data-role="admin"] .workspace-context a:focus-visible { outline-color: #c1e1ff; }
 
 .workspace-shell[data-role="admin"] .account-trigger {
   width: 2.75rem;
@@ -37,6 +38,20 @@
 .workspace-shell[data-role="admin"] .account-icon { color: white; background: transparent; }
 .workspace-shell[data-role="admin"] .account-trigger:focus-visible { outline-color: #c1e1ff; }
 .workspace-shell[data-role="admin"] .account-panel { color: var(--admin-ink); }
+.admin-account-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--admin-line);
+  border-radius: .6rem;
+  color: var(--admin-navy);
+  font-size: .9rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.admin-account-link:hover, .admin-account-link[aria-current="page"] { background: #edf2f8; }
 .workspace-shell[data-role="admin"] .workspace-content { background: var(--admin-canvas); }
 .workspace-shell[data-admin-home="true"] .dashboard { padding: var(--admin-gutter); }
 
@@ -80,13 +95,13 @@
   color: var(--tile-ink);
   background: var(--tile-surface);
   text-decoration: none;
-  box-shadow: 0 2px 5px #101f3610;
+  box-shadow: var(--admin-shadow);
   transition: border-color 170ms ease, box-shadow 170ms ease;
 }
 .admin-dashboard-actions [data-color="blue"] { --tile-surface: #e7f0fb; --tile-icon: #cddff5; --tile-ink: #1a416f; }
 .admin-dashboard-actions [data-color="green"] { --tile-surface: #e5f4eb; --tile-icon: #cee9d9; --tile-ink: #15573c; }
 .admin-dashboard-actions [data-color="amber"] { --tile-surface: #fcf4df; --tile-icon: #f6e7c1; --tile-ink: #684510; }
-.admin-dashboard-actions a:hover { border-color: var(--tile-ink); box-shadow: var(--admin-shadow); }
+.admin-dashboard-actions a:hover { border-color: var(--tile-ink); }
 .admin-dashboard :focus-visible { outline-color: var(--admin-focus); }
 .admin-dashboard-action-icon {
   display: grid;
@@ -148,7 +163,6 @@
 .admin-pending-status { padding: .22rem .6rem; border-radius: 1rem; background: #fbedd0; color: #6b440b; font-size: .8rem; font-weight: 650; }
 .workspace-shell[data-admin-home="true"] .security-settings { padding: 1rem; }
 .workspace-shell[data-admin-home="true"] .security-settings h2 { font-size: 1.05rem; }
-.workspace-shell[data-admin-home="true"] .security-settings summary { align-content: center; min-height: 2.75rem; color: var(--admin-ink); }
 
 @media (width > 55rem) {
   .workspace-shell[data-role="admin"] { grid-template-columns: 14rem minmax(0, 1fr); }
@@ -189,6 +203,8 @@
   }
   .admin-rail-identity > div { display: grid; min-width: 0; }
   .admin-rail-identity div span { overflow-wrap: anywhere; color: #d9e5f6; font-size: .72rem; }
+  .workspace-shell[data-role="admin"] .account-trigger { width: auto; gap: .3rem; padding-inline: .35rem .7rem; }
+  .workspace-shell[data-role="admin"] .account-role { display: inline; color: white; }
 }
 
 @media (max-width: 55rem) {
