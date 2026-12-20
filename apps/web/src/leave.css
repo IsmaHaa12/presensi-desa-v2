@@ -1,0 +1,22 @@
+.leave-workspace { max-width: 64rem; }
+.leave-panel, .leave-dialog { padding: clamp(1rem, 3vw, 1.7rem); background: white; border: 1px solid #ccd9d0; border-radius: .55rem; margin-bottom: 1rem; }
+.leave-panel h2, .leave-dialog h2 { margin-top: 0; }
+.leave-workspace form, .leave-dialog form { display: grid; gap: .8rem; }
+.leave-workspace label, .leave-dialog label { display: grid; gap: .35rem; min-width: 0; }
+.leave-workspace textarea, .leave-dialog textarea, .leave-workspace select { font: inherit; padding: .6rem; border: 1px solid #86998e; border-radius: .3rem; max-width: 100%; }
+.leave-dates, .leave-workspace .leave-filters { display: flex; flex-wrap: wrap; gap: .85rem; align-items: end; }
+.leave-workspace button, .leave-dialog button { margin: 0; justify-self: start; }
+.leave-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.leave-list { list-style: none; padding: 0; }
+.leave-list li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 1rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid #dce5de; }
+.leave-list div { display: grid; gap: .35rem; }
+.leave-dialog { width: min(30rem, 92vw); max-height: 85vh; margin: auto; color: #213c2e; }
+.leave-dialog::backdrop { background: #10251db3; }
+.leave-dialog dt { font-weight: 650; }
+.leave-dialog dd { margin: .2rem 0 .75rem; overflow-wrap: anywhere; }
+.attendance-masthead nav { flex-wrap: wrap; }
+@media (max-width: 38rem) {
+  .leave-list li { grid-template-columns: minmax(0,1fr) auto; gap: .5rem; }
+  .leave-list li > div { grid-column: 1 / -1; }
+  .leave-filters label, .leave-dates label { width: 100%; }
+}

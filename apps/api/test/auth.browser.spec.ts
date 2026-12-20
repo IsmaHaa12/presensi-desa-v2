@@ -406,3 +406,66 @@ test('camera permission denial is explained and leaves the alternate QR input av
   await page.getByRole('button', { name: 'Tutup kamera' }).click();
   await expect(page.getByLabel('Kode QR presensi')).toBeEditable();
 });
+
+async function openStaffLeave(page: Page) {
+  const username = 'synthetic-' + randomUUID();
+  await db!.employee.create({ data: { name: 'Pegawai Izin Contoh', position: 'Simulasi',
+    user: { create: { username, passwordHash: await hashPassword(password), role: 'employee' } } } });
+  await page.goto(origin);
+  await signIn(page, username);
+  await page.getByRole('link', { name: 'Pengajuan izin' }).click();
+  await expect(page.getByRole('heading', { name: 'Form pengajuan izin' })).toBeVisible();
+}
+async function fillLeave(page: Page, day: string) {
+  await page.getByLabel('Jenis izin').selectOption('dinas_luar');
+  await page.getByLabel('Tanggal mulai').fill(day);
+  await page.getByLabel('Tanggal selesai').fill(day);
+  await page.getByLabel('Alasan', { exact: true }).fill('Kegiatan simulasi desa');
+  await page.getByRole('button', { name: 'Kirim pengajuan' }).click();
+  await expect(page.getByText('Pengajuan berhasil dikirim.')).toBeVisible();
+}
+
+test('mobile employee submits and reads the decision of an MFA administrator on desktop', async ({ browser, page }) => {
+  const staff = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await openStaffLeave(staff);
+    const day = dateOnly('2042-02-04');
+    await db!.workSchedule.create({ data: { weekday: day.getUTCDay() || 7, effectiveFrom: day, effectiveTo: day,
+      startTime: new Date('1970-01-01T08:00:00Z'), endTime: new Date('1970-01-01T16:00:00Z'), graceMinutes: 0 } });
+    await fillLeave(staff, '2042-02-04');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInAdministrator(page);
+    await page.getByRole('link', { name: 'Pengajuan izin' }).click();
+    await page.getByLabel('Cari pegawai').fill('Pegawai Izin Contoh');
+    await page.getByLabel('Status', { exact: true }).selectOption('pending');
+    await page.getByRole('button', { name: 'Terapkan' }).click();
+    await page.getByRole('button', { name: /Detail pengajuan/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Detail pengajuan' });
+    await expect(dialog.getByText('Kegiatan simulasi desa')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Setujui' }).click();
+    await page.screenshot({ path: join(test.info().project.outputDir, 'leave-screenshots', 'persetujuan-desktop.png') });
+    await dialog.getByRole('button', { name: 'Konfirmasi' }).click();
+    await expect(page.getByText('Status pengajuan diperbarui.')).toBeVisible();
+    await expect(page.getByText('Belum ada pengajuan yang sesuai.')).toBeVisible();
+    await staff.reload();
+    await expect(staff.getByText('Disetujui', { exact: true })).toBeVisible();
+    expect(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await staff.screenshot({ path: join(test.info().project.outputDir, 'leave-screenshots', 'riwayat-ponsel.png'), fullPage: true });
+  } finally { await staff.close(); }
+});
+
+test('employee can dismiss details with Escape and cancel a pending request with confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await openStaffLeave(page);
+  await fillLeave(page, '2042-04-08');
+  const detail = page.getByRole('button', { name: /Detail pengajuan/ });
+  await detail.click();
+  await expect(page.getByRole('dialog', { name: 'Detail pengajuan' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(detail).toBeFocused();
+  await detail.click();
+  await page.getByRole('button', { name: 'Batalkan pengajuan' }).click();
+  await page.getByRole('button', { name: 'Konfirmasi' }).click();
+  await expect(page.getByText('Dibatalkan', { exact: true })).toBeVisible();
+});

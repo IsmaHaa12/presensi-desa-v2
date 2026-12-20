@@ -15,11 +15,11 @@ const permissionKey = Symbol('permission');
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 type Permission = 'session:own' | 'mfa:own' | 'dashboard:admin' | 'dashboard:supervisor' | 'dashboard:employee'
-  | 'employees:manage' | 'attendance:operate' | 'attendance:own';
+  | 'employees:manage' | 'attendance:operate' | 'attendance:own' | 'leave:own' | 'leave:decide';
 const permissions: Record<Role, readonly Permission[]> = {
-  admin: ['session:own', 'mfa:own', 'dashboard:admin', 'employees:manage', 'attendance:operate'],
+  admin: ['session:own', 'mfa:own', 'dashboard:admin', 'employees:manage', 'attendance:operate', 'leave:decide'],
   supervisor: ['session:own', 'dashboard:supervisor'],
-  employee: ['session:own', 'dashboard:employee', 'attendance:own'],
+  employee: ['session:own', 'dashboard:employee', 'attendance:own', 'leave:own'],
 };
 
 export const Public = () => SetMetadata(publicRoute, true);

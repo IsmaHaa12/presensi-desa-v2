@@ -29,7 +29,11 @@ GRANT SELECT (id, attendance_id, event_type, object_key, mime, byte_size, sha256
 GRANT SELECT (id, user_id, operation, request_key, request_digest, result_reference, expires_at),
     INSERT (user_id, operation, request_key, request_digest, result_reference, expires_at)
     ON TABLE :"app_schema".idempotency_keys TO :"runtime_role";
-GRANT SELECT (employee_id, business_date) ON TABLE :"app_schema".leave_days TO :"runtime_role";
+GRANT SELECT (employee_id, business_date, leave_request_id) ON TABLE :"app_schema".leave_days TO :"runtime_role";
+GRANT SELECT (id, employee_id, category, start_date, end_date, status, decided_at, revoked_at, revoked_workdays)
+    ON TABLE :"app_schema".leave_requests TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION :"app_schema".apply_leave_change(bigint,bigint,text,bigint,text,date,date,text),
+    :"app_schema".read_leave_notes(bigint,bigint,bigint) TO :"runtime_role";
 GRANT SELECT (id, weekday, start_time, end_time, grace_minutes, effective_from, effective_to),
     INSERT (weekday, start_time, end_time, grace_minutes, effective_from, effective_to), UPDATE (effective_to)
     ON TABLE :"app_schema".work_schedules TO :"runtime_role";

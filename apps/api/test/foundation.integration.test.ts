@@ -248,10 +248,9 @@ describe('initial PostgreSQL migration', () => {
       data: { ...leaveDay, employeeId: second.id },
     })).rejects.toMatchObject({ code: 'P2003' });
     await database.leaveDay.create({ data: leaveDay });
-    const overlapping = await database.leaveRequest.create({ data: { ...leave, ...decision } });
-    await expect(database.leaveDay.create({
-      data: { ...leaveDay, leaveRequestId: overlapping.id },
-    })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(database.leaveRequest.create({ data: { ...leave, ...decision } }))
+      .rejects.toThrow(/leave_approved_period_excl/);
+    await expect(database.leaveDay.create({ data: leaveDay })).rejects.toMatchObject({ code: 'P2002' });
   });
 
   it('restricts deletion of users referenced by audit history', async () => {

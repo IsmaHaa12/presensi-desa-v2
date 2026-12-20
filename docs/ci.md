@@ -25,6 +25,8 @@ The restore check creates one custom-format logical archive after the runtime-ro
 - The **employee-interface-screenshots** artifact contains desktop and mobile Chromium screenshots produced after the browser reaches the synthetic employee roster.
 - The **attendance-interface-screenshots** artifact contains the administrator QR screen after revocation and the mobile employee attendance history. Chromium tests use simulated camera streams with synthetic frames.
 
+- The **leave-interface-screenshots** artifact contains the desktop approval confirmation and mobile history from the Chromium workflow. The runtime login smoke submits a synthetic leave request. After restore, CI checks the pending request and its creation audit event, then compares the source and restored logical dumps.
+
 ## Security control matrix
 
 | Control | Gate evidence | Remaining review |
@@ -33,6 +35,7 @@ The restore check creates one custom-format logical archive after the runtime-ro
 | Authorization and data boundaries | Role tests, denied operations through a separate database login, and runtime-role authentication smoke. | Design employee-object authorization and data retention before using real records. |
 | Employee lifecycle and provisioning | Employee API scenarios run through a separate database login with the checked-in grants. Version and uniqueness races, session revocation, audit rollback, restricted database operations and the responsive browser workflow are tested. | Approve roster access, credential handoff, identifier policy and retention before admitting real records. |
 | Attendance integrity and evidence privacy | PostgreSQL tests exercise challenge expiry, replay, transactional retries, owner-only evidence reads, and cleanup. Chromium uses a simulated camera for QR and JPEG capture. The runtime grants protect existing attendance timestamps, QR digests, and evidence from edits or deletion. | Verify rollout with actual mobile devices and a coordinated photo and database backup plan before deployment. |
+| Leave decisions and privacy | Owner-only history and notes, MFA administrator decisions, self-approval denial, attendance and approval races, audit rollback, and explicit denials of direct SQL writes and note reads. | Confirm correction authority, retention, calendar ownership and historical reporting policy. |
 | HTTP hardening | Cache and frame-policy assertions, sanitized errors and production cookie attributes. | Validate headers and caching through the selected HTTPS edge. |
 | Database durability and least privilege | Fresh and repeat migration, checksum and drift checks, constrained login, logical backup and restore with synthetic data. | Drill restore against the actual deployment topology with its grants, backup encryption and key access. |
 | Dependency and image integrity | Frozen pnpm lockfile, SHA-pinned actions, checksum-pinned scanners, CycloneDX inventory, dependency advisories and digest-pinned image scan with a time-limited review for isolated CI. | Review new advisories and update pins through review. Configure repository rules to require both checks. |

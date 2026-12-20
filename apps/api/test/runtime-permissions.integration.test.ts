@@ -44,6 +44,12 @@ it('allows authentication locks and append-only audit while denying user and sch
       .rejects.toThrow(/permission denied/i);
     await expect(asRuntime((tx) => tx.$queryRaw`SELECT metadata FROM ${table('audit_events')}`))
       .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$queryRaw`SELECT reason, decision_reason FROM ${table('leave_requests')}`))
+      .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$executeRaw`UPDATE ${table('leave_requests')} SET status='approved'`))
+      .rejects.toThrow(/permission denied/i);
+    await expect(asRuntime((tx) => tx.$executeRaw`DELETE FROM ${table('leave_days')}`))
+      .rejects.toThrow(/permission denied/i);
     await expect(asRuntime((tx) => tx.$executeRaw`CREATE TABLE ${table('runtime_ddl_probe')} (id int)`))
       .rejects.toThrow(/permission denied/i);
     const employee = await db.employee.create({ data: { name: 'Pegawai Uji Hak Akses', position: 'Simulasi' } });

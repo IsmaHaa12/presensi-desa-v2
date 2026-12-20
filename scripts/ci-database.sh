@@ -112,6 +112,11 @@ case ${1:-} in
     denied 'DELETE FROM public.attendance_evidence'
     denied 'UPDATE public.qr_challenges SET token_digest = NULL'
     denied 'SELECT reason FROM public.leave_requests'
+    denied 'SELECT decision_reason FROM public.leave_requests'
+    denied "UPDATE public.leave_requests SET status = 'approved'"
+    denied 'DELETE FROM public.leave_requests'
+    denied 'DELETE FROM public.leave_days'
+    denied 'INSERT INTO public.leave_days DEFAULT VALUES'
     denied 'SELECT * FROM public._prisma_migrations'
     denied 'SELECT metadata FROM public.audit_events'
     denied 'DELETE FROM public.audit_events'
@@ -133,6 +138,8 @@ case ${1:-} in
     docker exec -i "$container" pg_restore -U sipdes --exit-on-error --single-transaction \
       -d sipdes_restore < "$scratch/backup.dump"
     diff -u "$RUNNER_TEMP/migration-history.txt" <(history sipdes_restore)
+    [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM leave_requests WHERE status='pending' AND reason='Simulasi pemulihan'") == 1 ]]
+    [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM audit_events WHERE action='leave.created'") == 1 ]]
 
     # A fixed pg_dump restrict key is used for byte comparison of disposable synthetic dumps.
     docker exec "$container" pg_dump -U sipdes --restrict-key=sipdesCI sipdes > "$scratch/source.sql"
