@@ -17,7 +17,8 @@ const localServer = {
 
 const contentPolicy = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'",
-  "img-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
+  "img-src 'self'", "font-src 'self'", "worker-src 'self'", "manifest-src 'self'",
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 
 export default defineConfig({
@@ -25,6 +26,15 @@ export default defineConfig({
     react(),
     {
       name: 'production-content-security-policy',
+      configurePreviewServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const path = request.url?.split('?')[0];
+          if (path === '/sw.js' || request.headers.accept?.includes('text/html')) {
+            response.setHeader('Cache-Control', 'no-store');
+          }
+          next();
+        });
+      },
       apply: 'build',
       transformIndexHtml: () => [{
         tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentPolicy },

@@ -62,12 +62,12 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
     {data && <section className="leave-panel" aria-labelledby="report-person">
       <h2 id="report-person">{data.employee.name}</h2>
       <p>{data.employee.employeeCode} · Waktu Jakarta</p>
-      <ul aria-label="Jumlah hari per status">
-        {reportStatuses.map((status) => <li key={status}>{labels[status]} · {data.counts[status]}</li>)}
-      </ul>
+      <dl className="report-totals" aria-label="Jumlah hari per status">
+        {reportStatuses.map((status) => <div key={status}><dt>{labels[status]}</dt><dd>{data.counts[status]}</dd></div>)}
+      </dl>
       <ul className="leave-list" aria-label="Rincian presensi harian">
         {data.days.map((day) => <li key={day.date}>
-          <div><time dateTime={day.date}>{day.date}</time><strong>{labels[day.status]}</strong></div>
+          <div><time dateTime={day.date}>{day.date}</time><strong className="status-label" data-status={day.status}>{labels[day.status]}</strong></div>
           <span>Masuk {showTime(day.checkInAt)}</span><span>Pulang {showTime(day.checkOutAt)}</span>
         </li>)}
       </ul>

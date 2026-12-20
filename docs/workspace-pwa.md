@@ -1,0 +1,26 @@
+# SIPDES V2 workspace and PWA
+
+The workspace uses navy for navigation, white for work surfaces and emerald for selection and confirmed states. A civic-building mark identifies SIPDES on the sign-in screen, in the workspace and on installed application icons. Role-specific navigation uses a side rail on desktop and a wrapping menu on smaller screens. The CSS shares tokens, button and form styles, status colors, visible focus and reduced-motion rules across authentication, MFA, employee details, QR attendance, leave and reporting. A skip link moves keyboard focus to the workspace content. The API still enforces permissions.
+
+## Install and offline behavior
+
+Use the browser's install command when available. The production build registers a root-scoped worker only in a secure context, which includes the loopback preview used for synthetic verification. The manifest describes a standalone Indonesian workspace and supplies 192 px and 512 px PNG icons. A browser may present a different installation UI. [MDN installability guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
+
+Only these public files enter Cache Storage.
+
+| File | Purpose |
+| --- | --- |
+| `/pwa/offline.html` | Standalone offline screen with a reconnect link |
+| `/pwa/offline.css` | Offline screen styles |
+| `/pwa/sipdes-192.png` | Public workspace icon |
+| `/pwa/sipdes-512.png` | Public install icon, including maskable use |
+
+The worker precaches exact URLs without credentials, disallows redirects and checks the expected MIME types and SHA-256 integrity values. The online app, its scripts, the manifest and all API traffic use the network. A failed navigation to an explicit workspace path can fall back to the public offline screen. Requests with query strings cannot enter the static asset cache. The worker leaves API reads and writes, camera/evidence paths, QR data, authentication and recovery data outside its fetch handlers. The active client unmounts the workspace when the browser goes offline, releasing open camera sessions and discarding UI state. Reconnecting checks the server session again. Closing or losing connectivity does not perform a server logout. Offline submissions and background synchronization are disabled by design.
+
+The production Content Security Policy allows only same-origin service workers and manifests. The preview marks browser documents and the worker script `no-store`; API `no-store` and camera, microphone and geolocation policies remain in place. A future HTTPS deployment must preserve these rules and serve the worker and the static assets on the same origin.
+
+## Updates and verification
+
+After editing any allowlisted asset, update its integrity value in the worker and increment the cache version. Deploy the worker and matching assets together. A new worker waits until all SIPDES tabs and installed windows close. The waiting notice asks users to save work before closing. Activation removes only older caches with the SIPDES public prefix. The worker does not force a refresh during an active form or attendance workflow. [MDN service-worker lifecycle](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers)
+
+Chromium tests check the manifest, browser installability, offline navigation, exact Cache Storage contents around authenticated requests and logout, and a waiting update. Synthetic screenshots show the desktop and mobile workspaces. OS-specific installation prompts, physical phone cameras and manual assistive technology interoperability require separate review. The reporting production gates remain open. [Issue #6](https://github.com/IsmaHaa12/presensi-desa-v2/issues/6)

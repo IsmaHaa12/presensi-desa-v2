@@ -46,6 +46,8 @@ Prisma and the API accept `DATABASE_URL`. In local development, they can derive 
 
 The [reporting guide](docs/reporting.md) defines daily attendance totals, leave coverage after schedule edits, and report permissions.
 
+The [workspace and PWA guide](docs/workspace-pwa.md) documents the interface, installability, offline asset allowlist, and worker updates.
+
 ## Verification
 
 ```powershell

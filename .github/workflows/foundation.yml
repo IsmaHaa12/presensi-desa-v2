@@ -2,7 +2,7 @@ name: Foundation gate
 
 on:
   push:
-    branches: [phase-1/foundation, phase-2/employee-management, phase-3/attendance-engine, phase-4/leave-management, phase-5/reporting, main]
+    branches: [phase-1/foundation, phase-2/employee-management, phase-3/attendance-engine, phase-4/leave-management, phase-5/reporting, phase-6/ui-ux-pwa, main]
   pull_request:
     branches: [main]
 
@@ -69,6 +69,13 @@ jobs:
         with:
           name: leave-interface-screenshots
           path: test-results/leave-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish synthetic workspace screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workspace-interface-screenshots
+          path: test-results/workspace-screenshots/*.png
           if-no-files-found: error
           retention-days: 14
       - name: Verify separate database login and privilege boundaries

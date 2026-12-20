@@ -7,11 +7,11 @@ import { EmployeeManagement } from './employees';
 import { LeaveManagement } from './leave';
 import { Reporting } from './reporting';
 import { MfaRevocation, MfaVerification } from './mfa';
+import { PwaUpdate } from './pwa';
+import { Brand, roleLabels, WorkspaceNav, WorkspaceOffline, workspaceLinks } from './workspace';
 import './styles.css';
 
-const roleLabels: Record<Role, string> = {
-  admin: 'Administrator', supervisor: 'Penyelia', employee: 'Pegawai',
-};
+
 const expiredMessage = 'Sesi berakhir. Silakan masuk kembali.';
 const employeeRoute = '/dashboard/admin/pegawai';
 const qrRoute = '/dashboard/admin/presensi';
@@ -167,9 +167,13 @@ function App() {
   }
 
   return (
-    <main className="login-layout">
+    <main className="login-layout login-split">
+      <aside className="login-identity">
+        <Brand />
+        <p className="login-purpose">Administrasi dan presensi pegawai desa.</p>
+        <p className="environment-label">Lingkungan uji · Data sintetis</p>
+      </aside>
       <section className="login-card" aria-labelledby="login-title">
-        <div className="brand">SIPDES</div>
         {view.kind === 'mfa' ? (
           <MfaVerification stage={view.stage}
             onComplete={(verified, recoveryCodes) => {
@@ -221,26 +225,11 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
   }, [id, role, onExpired]);
 
   return (
-    <>
-      <header className={role !== 'supervisor' ? 'masthead employee-masthead attendance-masthead' : 'masthead'}>
-        <span className="brand">{role !== 'supervisor' && <span className="brand-mark" aria-hidden="true">S</span>}SIPDES</span>
-        {role === 'admin' && <nav aria-label="Navigasi administrator">
-          <a href="/dashboard/admin" aria-current={route === '/dashboard/admin' ? 'page' : undefined}>Ringkasan</a>
-          <a href={employeeRoute} aria-current={route === employeeRoute ? 'page' : undefined}>Data pegawai</a>
-          <a href={qrRoute} aria-current={route === qrRoute ? 'page' : undefined}>QR presensi</a>
-          <a href="/dashboard/admin/izin" aria-current={route === '/dashboard/admin/izin' ? 'page' : undefined}>Pengajuan izin</a>
-          <a href="/dashboard/admin/laporan" aria-current={route === '/dashboard/admin/laporan' ? 'page' : undefined}>Laporan presensi</a>
-        </nav>}
-        {role === 'employee' && <nav aria-label="Navigasi pegawai">
-          <a href="/dashboard/employee" aria-current={route === '/dashboard/employee' ? 'page' : undefined}>Ringkasan</a>
-          <a href={attendanceRoute} aria-current={route === attendanceRoute ? 'page' : undefined}>Presensi</a>
-          <a href="/dashboard/employee/izin" aria-current={route === '/dashboard/employee/izin' ? 'page' : undefined}>Pengajuan izin</a>
-          <a href="/dashboard/employee/laporan" aria-current={route === '/dashboard/employee/laporan' ? 'page' : undefined}>Laporan presensi</a>
-        </nav>}
-        <button type="button" className="secondary" onClick={onLogout} disabled={pending}>
-          {pending ? 'Sedang keluar…' : 'Keluar'}
-        </button>
-      </header>
+    <div className="workspace-shell">
+      <a href="#workspace-main" className="skip-link">Lewati ke konten</a>
+      <WorkspaceNav role={role} route={route} pending={pending} onLogout={onLogout} />
+      <div className="workspace-content" id="workspace-main" tabIndex={-1}>
+        <div className="workspace-account"><strong>{roleLabels[role]}</strong><span>Lingkungan uji</span></div>
       {route === employeeRoute && access === 'ready' ? <EmployeeManagement onExpired={onExpired} sessionError={error} />
         : route === qrRoute && access === 'ready' ? <AdminAttendance onExpired={onExpired} sessionError={error} />
         : route === attendanceRoute && access === 'ready' ? <EmployeeAttendance onExpired={onExpired} sessionError={error} />
@@ -253,7 +242,15 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
         {access === 'ready' && (
           <section className="dashboard-card" aria-labelledby="dashboard-title">
             <h1 id="dashboard-title">Dasbor {roleLabels[role]}</h1>
-            <p>Anda masuk sebagai <strong>{username}</strong>.</p>
+            <p className="workspace-intro">Anda masuk sebagai <strong>{username}</strong>.</p>
+            {access === 'ready' && workspaceLinks[role].length > 0 && <section aria-labelledby="tasks-title">
+              <h2 id="tasks-title">Akses layanan</h2>
+              <ul className="workspace-tasks">
+                {workspaceLinks[role].map(({ href, action, description }) => <li key={href}>
+                  <a href={href}>{action}<span aria-hidden="true">↗</span></a><p>{description}</p>
+                </li>)}
+              </ul>
+            </section>}
             {recoveryCodes && <section aria-label="Kode pemulihan MFA">
               <h2>Kode pemulihan MFA</h2>
               <p>Simpan kode ini secara aman. Setiap kode hanya dapat digunakan sekali.</p>
@@ -264,8 +261,24 @@ function Dashboard({ session, pending, error, onLogout, onExpired, recoveryCodes
           </section>
         )}
       </main>}
-    </>
+      </div>
+    </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+function ConnectionAwareWorkspace() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const refresh = () => setOnline(navigator.onLine);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+    };
+  }, []);
+  return <><PwaUpdate />{online ? <App /> : <WorkspaceOffline />}</>;
+}
+
+createRoot(document.getElementById('root')!).render(<ConnectionAwareWorkspace />);

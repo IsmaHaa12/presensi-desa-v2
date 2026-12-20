@@ -7,7 +7,7 @@
 .attendance-workspace h2 { font-size: 1.2rem; margin: 0 0 0.9rem; }
 .attendance-panel {
   padding: clamp(1rem, 3vw, 1.5rem);
-  border: 1px solid #ceddd3;
+  border: 1px solid var(--line);
   border-radius: 0.65rem;
   background: white;
   margin-bottom: 1rem;
@@ -28,7 +28,7 @@
 .attendance-qr { display: block; width: min(100%, 19rem); height: auto; aspect-ratio: 1; margin: 0 auto; image-rendering: pixelated; }
 .attendance-camera { margin-top: 1rem; }
 .attendance-camera video, .attendance-photo {
-  display: block; width: min(100%, 24rem); height: auto; border-radius: 0.45rem; background: #edf4ef;
+  display: block; width: min(100%, 24rem); height: auto; border-radius: 0.45rem; background: var(--surface-muted);
 }
 .attendance-camera video { aspect-ratio: 4 / 3; object-fit: contain; }
 .attendance-history { list-style: none; padding: 0; margin: 0 0 0.75rem; }
@@ -36,7 +36,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.35rem 0.7rem;
-  border-top: 1px solid #dbe6dd;
+  border-top: 1px solid var(--line);
   padding: 0.75rem 0;
 }
 .attendance-history .attendance-actions { grid-column: 1 / -1; margin-top: 0.35rem; }
@@ -45,6 +45,5 @@
 @media (max-width: 38rem) {
   .attendance-admin { display: block; }
   .attendance-input-row { flex-wrap: wrap; }
-  .attendance-masthead nav { gap: 0.85rem; }
   .attendance-history li { font-size: 0.9rem; }
 }

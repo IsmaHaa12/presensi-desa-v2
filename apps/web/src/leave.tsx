@@ -155,7 +155,7 @@ export function LeaveManagement({ admin, onExpired, sessionError }: { admin: boo
       {loading ? <p role="status">Memuat pengajuan…</p> : items.length ? <ul className="leave-list">
         {items.map((r) => <li key={r.id}><div><strong>{admin ? r.name : labels[r.category] ?? r.category}</strong>
           <span>{admin && (labels[r.category] ?? r.category) + ' · '}{r.startDate} — {r.endDate}</span></div>
-          <span>{labels[r.status]}</span><button className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + r.id}
+          <span className="status-label" data-status={r.status}>{labels[r.status]}</span><button className="secondary" aria-disabled={busy} aria-label={'Detail pengajuan ' + r.id}
             onClick={(event) => {
               if (pending.current) return;
               detailOpener.current = event.currentTarget;

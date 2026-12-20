@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -23,6 +24,7 @@ let app: NestExpressApplication | undefined;
 let db: PrismaClient | undefined;
 let origin: string;
 let admin: string;
+let testWorkerUpdate = false;
 const adminGrant = randomBytes(32).toString('base64url');
 let employee: { id: bigint; username: string };
 
@@ -72,6 +74,19 @@ test.beforeAll(async () => {
   frontend = await preview({
     root,
     configFile: fileURLToPath(new URL('../../web/vite.config.ts', import.meta.url)),
+    plugins: [{
+      name: 'synthetic-worker-update',
+      configurePreviewServer(server) {
+        server.middlewares.use((request, response, next) => {
+          if (!testWorkerUpdate || request.url !== '/sw.js') { next(); return; }
+          void readFile(join(root, 'dist/sw.js'), 'utf8').then((worker) => {
+            response.setHeader('Content-Type', 'text/javascript');
+            response.setHeader('Cache-Control', 'no-store');
+            response.end(worker.replace('sipdes-public-v1', 'sipdes-public-v2'));
+          }, next);
+        });
+      },
+    }],
     preview: { host: '127.0.0.1', port, strictPort: true, proxy: { '/api': await app.getUrl() } },
   });
 });
@@ -475,4 +490,105 @@ test('employee can dismiss details with Escape and cancel a pending request with
   await page.getByRole('button', { name: 'Batalkan pengajuan' }).click();
   await page.getByRole('button', { name: 'Konfirmasi' }).click();
   await expect(page.getByText('Dibatalkan', { exact: true })).toBeVisible();
+});
+
+test('workspace reflows across five widths with keyboard skip navigation and reduced motion', async ({ browser, page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signInAdministrator(page);
+  await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
+  await page.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'administrator-desktop.png') });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Lewati ke konten' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#workspace-main')).toBeFocused();
+
+  const adminPages = [
+    ['pegawai', 'Data pegawai'], ['presensi', 'QR presensi'],
+    ['izin', 'Daftar pengajuan izin'], ['laporan', 'Laporan presensi'],
+  ];
+  for (const width of [360, 390, 768, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [path, heading] of adminPages) {
+      await page.goto(origin + '/dashboard/admin/' + path);
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        path + ' at ' + width).toBe(true);
+    }
+  }
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await attendanceEmployee(mobile);
+    expect(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await mobile.screenshot({ path: join(test.info().project.outputDir, 'workspace-screenshots', 'presensi-ponsel.png'), fullPage: true });
+  } finally { await mobile.close(); }
+});
+
+test('installed worker serves only a public offline screen and never fills caches from authenticated requests', async ({ page, context }) => {
+  await signInAdministrator(page);
+  await expect(page.getByRole('heading', { name: 'Dasbor Administrator' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const cdp = await context.newCDPSession(page);
+  const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+  expect(installabilityErrors).toEqual([]);
+  await cdp.detach();
+  const manifest = await page.request.get(origin + '/pwa/manifest.webmanifest');
+  expect(await manifest.json()).toMatchObject({ id: '/', scope: '/', start_url: '/', display: 'standalone',
+    icons: [{ sizes: '192x192' }, { sizes: '512x512' }] });
+
+  await page.getByRole('link', { name: 'QR presensi', exact: true }).click();
+  await page.getByRole('button', { name: 'Buat QR' }).click();
+  await expect(page.getByRole('img', { name: 'QR presensi Masuk' })).toBeVisible();
+  const privateReads = await page.evaluate(async () => Promise.all([
+    '/api/auth/me', '/api/employees', '/api/leave/admin',
+  ].map(async (path) => {
+    const response = await fetch(path);
+    return [response.status, response.headers.get('cache-control')];
+  })));
+  expect(privateReads).toEqual([[200, 'no-store'], [200, 'no-store'], [200, 'no-store']]);
+  const cachedPaths = () => page.evaluate(async () => {
+    const results = await Promise.all((await caches.keys()).map(async (key) =>
+      (await (await caches.open(key)).keys()).map((request) => request.url)));
+    return results.flat().sort();
+  });
+  const allowed = ['/pwa/offline.css', '/pwa/offline.html', '/pwa/sipdes-192.png', '/pwa/sipdes-512.png']
+    .map((path) => origin + path);
+  expect(await cachedPaths()).toEqual(allowed);
+
+  await page.getByRole('button', { name: 'Keluar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+  expect((await page.request.get(origin + '/api/auth/me')).status()).toBe(401);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByRole('heading', { name: 'Tidak ada koneksi' })).toBeVisible();
+  const offlineReads = await page.evaluate(async () => Promise.all([
+    '/api/auth/me', '/api/employees', '/api/attendance/evidence/1', '/pwa/offline.css?other=1',
+  ].map((path) => fetch(path, { cache: 'no-store' }).then(() => true, () => false))));
+  expect(offlineReads).toEqual([false, false, false, false]);
+  expect(await page.evaluate(() => fetch('/api/attendance/events/check_in', { method: 'POST' })
+    .then(() => true, () => false))).toBe(false);
+  const offlinePage = await page.goto(origin + '/dashboard/admin/presensi');
+  expect(offlinePage?.fromServiceWorker()).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Tidak ada koneksi' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Coba lagi' })).toBeVisible();
+  await expect(page.locator('form, canvas')).toHaveCount(0);
+  expect(await cachedPaths()).toEqual(allowed);
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Coba lagi' }).click();
+  await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+});
+
+test('worker updates wait while the current workspace is open', async ({ page }) => {
+  await page.goto(origin);
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  testWorkerUpdate = true;
+  try {
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+    await expect(page.getByLabel('Pembaruan aplikasi')).toContainText('Pembaruan tersedia.');
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe('installed');
+    await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
+  } finally { testWorkerUpdate = false; }
 });
