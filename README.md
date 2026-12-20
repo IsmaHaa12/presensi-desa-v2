@@ -44,6 +44,8 @@ The web app runs at `http://127.0.0.1:5173` and proxies `/api` to the backend on
 
 Prisma and the API accept `DATABASE_URL`. In local development, they can derive it from the root `.env` used by Compose. For production, set `DATABASE_URL` in the process environment and serve the web build and API through an HTTPS reverse proxy on the same origin. The API binds to loopback in this scaffold. Browser code receives no database configuration.
 
+The [reporting guide](docs/reporting.md) defines daily attendance totals, leave coverage after schedule edits, and report permissions.
+
 ## Verification
 
 ```powershell

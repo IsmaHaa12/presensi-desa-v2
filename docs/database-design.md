@@ -47,6 +47,10 @@ The leave write routine locks the target employee, then the authenticated user a
 
 The runtime role has column-level summary reads and execution rights on two schema-bound functions. It has no direct leave writes or direct reads of request and decision reasons. The detail function checks the session and ownership or administrator MFA. The NestJS service reads the authorized notes, summary and days in one repeatable-read snapshot. Other sessions see committed states only. [PostgreSQL row locks](https://www.postgresql.org/docs/17/explicit-locking.html)
 
+## Phase 5 reporting
+
+Daily reporting reads one consistent statement snapshot using existing runtime grants. It combines attendance with leave approval intervals, saved approval days and archived revoked days. Deriving the report does not mutate historical records or add migrations. [Classification rules](reporting.md)
+
 ## Indexes
 attendance(business_date,status), attendance(employee_id,business_date) unique; leave_requests(employee_id,status,start_date,end_date); qr_challenges(expires_at); audit_events(target_type,target_id,created_at), audit_events(actor_user_id,created_at); idempotency_keys(expires_at). Verify plans with realistic synthetic data.
 ## Required integration tests
