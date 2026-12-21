@@ -1,5 +1,7 @@
 # Phase 7A attendance PDF design
 
+Phase 7B supersedes the Phase 7A absence and known-inactivity rules below. The PDF layouts and export security remain the same. [Current employment and reporting rules](phase-7b-historical-employment-design.md)
+
 The owner approved the revised templates for isolated synthetic development. The implementation baseline is `87c470edcbe5e462543cc4b592286b78804a1f1a`.
 
 ## Existing reporting model

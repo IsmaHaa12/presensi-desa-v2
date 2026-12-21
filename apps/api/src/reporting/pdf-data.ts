@@ -2,14 +2,14 @@ import { BadRequestException, Inject, Injectable, NotFoundException, Unprocessab
 import { reportErrors, type AttendanceReport, type PdfReportRequest } from '@sipdes/contracts';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { calendarJoin, coveredLeave } from './reporting-sql.js';
+import { calendarJoin, coveredLeave, reportDayStatus, ReportingClock } from './reporting-sql.js';
 
 const maxEmployees = 500;
 type Employee = { name: string; employeeCode: string; position: string };
 export type PdfDay = Employee & AttendanceReport['days'][number];
 export type PdfMonth = Employee & {
   hadir: number; izin: number; sakit: number; cuti: number; dinas: number;
-  unknown: number; off: number; pending: number; unresolved: number; missingCheckout: number;
+  absent: number; assessed: number; unknown: number; off: number; pending: number; unresolved: number; missingCheckout: number;
 };
 type Period = { from: string; to: string; generatedAt: Date; total: number };
 export type PdfSnapshot = Period & (
@@ -19,7 +19,8 @@ type Result<T> = Period & { valid: boolean; record: T | null };
 
 @Injectable()
 export class PdfData {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(ReportingClock) private readonly clock: ReportingClock) {}
 
   snapshot(input: PdfReportRequest): Promise<PdfSnapshot> {
     return this.db.$transaction(async (tx) => {
@@ -40,6 +41,8 @@ export class PdfData {
           'sakit', count(*) FILTER (WHERE status = 'leave' AND category = 'sakit'),
           'cuti', count(*) FILTER (WHERE status = 'leave' AND category = 'cuti'),
           'dinas', count(*) FILTER (WHERE status = 'leave' AND category = 'dinas_luar'),
+          'absent', count(*) FILTER (WHERE status = 'absent'),
+          'assessed', count(*) FILTER (WHERE assessed),
           'unknown', count(*) FILTER (WHERE status = 'unknown'),
           'off', count(*) FILTER (WHERE status = 'off'),
           'pending', count(*) FILTER (WHERE status = 'pending'),
@@ -54,9 +57,10 @@ export class PdfData {
         ) AS record FROM classified
       `;
       const result = await tx.$queryRaw<Result<PdfDay | PdfMonth>[]>(Prisma.sql`
-        WITH clock AS (
-          SELECT statement_timestamp() AS "generatedAt",
-            (statement_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS today
+        WITH instant AS MATERIALIZED (
+          SELECT ${this.clock.instant()} AS "generatedAt"
+        ), clock AS (
+          SELECT "generatedAt", ("generatedAt" AT TIME ZONE 'Asia/Jakarta')::date AS today FROM instant
         ), bounds AS (
           SELECT ${start}::date AS first, ${through} AS last, today, "generatedAt" FROM clock
         ), roster AS MATERIALIZED (
@@ -67,11 +71,8 @@ export class PdfData {
             (SELECT count(*)::int FROM roster) AS total FROM bounds
         ), classified AS (
           SELECT e.name, e.employee_code, e.position, d.day, a.check_in_at, a.check_out_at, approved.category,
-            CASE WHEN a.id IS NOT NULL THEN a.status::text
-              WHEN approved.on_day THEN 'leave'
-              WHEN NOT calendar.on_day THEN 'off'
-              WHEN d.day >= m.today THEN 'pending'
-              ELSE 'unknown' END AS status
+            (employment.employed IS TRUE AND d.day < m.today) AS assessed,
+            ${reportDayStatus} AS status
           FROM meta m CROSS JOIN roster e
           CROSS JOIN LATERAL (
             SELECT m.first + offset_days AS day FROM generate_series(0, 30) AS days(offset_days)

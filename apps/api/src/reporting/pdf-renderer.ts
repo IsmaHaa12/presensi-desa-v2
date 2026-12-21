@@ -13,7 +13,7 @@ const lineHeight = 3.9;
 const institutionalLetterhead = ['PEMERINTAH KABUPATEN KEBUMEN', 'KECAMATAN AYAH', 'DESA PASIR'];
 const statusLabels = {
   present: 'Tepat waktu', late: 'Terlambat', leave: 'Izin disetujui',
-  absent: 'Tidak hadir', off: 'Di luar jadwal', pending: 'Belum selesai', unknown: 'Belum pasti',
+  absent: 'Tidak hadir', off: 'Di luar kewajiban', pending: 'Belum selesai', unknown: 'Belum pasti',
 };
 const titles = { daily: 'Laporan Presensi Harian', monthly: 'Rekap Presensi Bulanan', individual: 'Laporan Presensi Perorangan' };
 const longDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'Asia/Jakarta' });
@@ -41,14 +41,15 @@ function monthCells(row: PdfMonth) {
     row.missingCheckout && 'PP ' + number.format(row.missingCheckout),
   ].filter(Boolean).join(' · ');
   return [number.format(row.hadir), ...[row.izin, row.sakit, row.cuti, row.dinas].map((n) => monthCell(n, row.unresolved)),
-    '—', notes || '—'];
+    row.assessed > 0 ? number.format(row.absent) : '—', notes || '—'];
 }
 function dayStatus(row: PdfDay) {
   return statusLabels[row.status] + (row.checkInAt && !row.checkOutAt ? '\nPulang belum tercatat' : '');
 }
 function tableFor(snapshot: PdfSnapshot): Table {
   if (snapshot.kind === 'monthly') {
-    const counts = { hadir: 0, izin: 0, sakit: 0, cuti: 0, dinas: 0, unknown: 0, off: 0, pending: 0, unresolved: 0, missingCheckout: 0 };
+    const counts = { hadir: 0, izin: 0, sakit: 0, cuti: 0, dinas: 0, absent: 0, assessed: 0,
+      unknown: 0, off: 0, pending: 0, unresolved: 0, missingCheckout: 0 };
     for (const row of snapshot.rows) for (const key of Object.keys(counts) as (keyof typeof counts)[]) counts[key] += row[key];
     return {
       columns: ['No.', 'Nama', 'Jabatan', 'Hadir', 'Ijin', 'Sakit', 'Cuti', 'Dinas', 'TK', 'Ket.'],
@@ -202,6 +203,6 @@ export async function renderAttendancePdf(snapshot: PdfSnapshot, signal: AbortSi
 
 function legend(pdf: jsPDF, y: number) {
   pdf.setFont('helvetica', 'normal').setFontSize(7.7).setTextColor(40)
-    .text('Ket. BP Belum pasti · LJ Di luar jadwal · BS Belum selesai · IV Izin perlu verifikasi · PP Pulang belum tercatat.',
+    .text('Ket. BP Belum pasti · LJ Di luar kewajiban · BS Belum selesai · IV Izin perlu verifikasi · PP Pulang belum tercatat.',
       left, y);
 }

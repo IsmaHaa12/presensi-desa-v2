@@ -13,9 +13,10 @@ import { AttendanceClock, businessDay, dateOnly } from '../src/attendance/attend
 import { EvidenceStorage, maxEvidenceBytes, sha256 } from '../src/attendance/evidence.js';
 import { tokenDigest } from '../src/auth/auth-http.js';
 import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
-import { createPostgresAdapter } from '../src/database/prisma.service.js';
+import { createPostgresAdapter, PrismaService } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { PdfData } from '../src/reporting/pdf-data.js';
+import { ReportingClock } from '../src/reporting/reporting-sql.js';
 import { createEvidenceFixture } from './evidence-fixture.js';
 import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
 
@@ -132,6 +133,34 @@ const readPdf = (caller: Actor, reportId: string, mode = 'preview') => fetch(api
   headers: { cookie: caller.cookie, 'X-Sipdes-Report': reportId },
 });
 
+it('records prospective lifecycle changes and rejects a competing change and overlapping history', async () => {
+  const legacy = await actor('employee', false);
+  const employeeId = legacy.employeeId!;
+  const timeline = () => db.employeeEmploymentInterval.findMany({ where: { employeeId }, orderBy: { id: 'asc' } });
+  expect(await timeline()).toEqual([]);
+  const status = (version: number, value: string) => write('/employees/' + employeeId + '/status', admin, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, status: value }),
+  });
+  expect((await status(1, 'active')).status).toBe(200);
+  const competition = await Promise.all([status(2, 'inactive'), status(2, 'inactive')]);
+  expect(competition.map((item) => item.status).sort()).toEqual([200, 409]);
+  expect((await status(3, 'active')).status).toBe(200);
+  const intervals = await timeline();
+  expect(intervals.map(({ employed }) => employed)).toEqual([true, false, true]);
+  expect(intervals[0].effectiveTo).toEqual(intervals[1].effectiveFrom);
+  expect(intervals[1].effectiveTo).toEqual(intervals[2].effectiveFrom);
+  expect(intervals[0].closedEventId).toBe(intervals[1].openedEventId);
+  expect(await db.authSession.count({ where: { userId: legacy.id, revokedAt: { not: null } } })).toBe(1);
+  expect((await get('/auth/me', legacy)).status).toBe(401);
+  await expect(db.employeeEmploymentInterval.create({ data: {
+    employeeId, employed: false, openedEventId: intervals[0].openedEventId, closedEventId: intervals[1].openedEventId,
+    effectiveFrom: intervals[0].effectiveFrom, effectiveTo: new Date(intervals[2].effectiveFrom.getTime() + 1),
+  } })).rejects.toThrow(/employment_no_overlap/);
+  // Retain the empty roster fixture used by the following export test.
+  await db.employeeEmploymentInterval.deleteMany({ where: { employeeId } });
+  await db.employee.delete({ where: { id: employeeId } });
+});
+
 it('exports an empty office PDF with MFA and rejects other sessions, expiry, and revocation', async () => {
   const owner = await actor('admin');
   const employee = await db.user.create({ data: {
@@ -189,7 +218,7 @@ it('reconciles leap-month PDF snapshots with attendance, leave, and unknown hist
     checkInAt: new Date('2024-02-26T01:03Z'), status: 'present',
     scheduledStartAt: new Date('2024-02-26T01:00Z'), scheduledEndAt: new Date('2024-02-26T09:00Z'), graceMinutes: 5,
   } });
-  await db.leaveRequest.create({ data: {
+  const revocable = await db.leaveRequest.create({ data: {
     employeeId: staff.id, category: 'sakit', startDate: dateOnly('2024-02-27'), endDate: dateOnly('2024-02-28'),
     status: 'cancelled', reason: 'Rahasia sintetis', decidedById: admin.id, decidedAt: new Date('2024-02-25T01:00Z'),
     revokedAt: new Date('2024-02-27T17:00Z'), revokedWorkdays: [dateOnly('2024-02-27'), dateOnly('2024-02-28')],
@@ -201,6 +230,19 @@ it('reconciles leap-month PDF snapshots with attendance, leave, and unknown hist
   const row = month.rows.find(({ employeeCode }) => employeeCode === staff.employeeCode)!;
   expect(row).toMatchObject({ hadir: 1, sakit: 1, missingCheckout: 1, unknown: 2, off: 25, pending: 0, unresolved: 0 });
   expect(row.hadir + row.izin + row.sakit + row.cuti + row.dinas + row.unknown + row.off + row.pending + row.unresolved).toBe(29);
+  for (const [instant, expected] of [
+    ['2024-02-27T16:59:59.999999Z', 'unknown'],
+    ['2024-02-27T17:00:00.000000Z', 'leave'],
+    ['2024-02-27T17:00:00.000001Z', 'leave'],
+  ] as const) {
+    // SQL keeps microseconds that JavaScript Date cannot represent.
+    await db.$executeRaw`UPDATE ${app!.get(PrismaService).table('leave_requests')}
+      SET revoked_at = ${instant}::timestamptz WHERE id = ${revocable.id}`;
+    const jsonReport = await report(admin, '2024-02-27', '2024-02-27', staff.employeeCode);
+    const projection = await data.snapshot({ kind: 'daily', date: '2024-02-27' });
+    expect(jsonReport.days[0].status).toBe(expected);
+    expect(projection.rows.find((entry) => entry.employeeCode === staff.employeeCode)).toMatchObject({ status: expected });
+  }
   expect(JSON.stringify(month)).not.toContain('Rahasia sintetis');
   const item = await data.snapshot({ kind: 'individual', employeeCode: staff.employeeCode, from: '2024-02-26', to: '2024-02-29' });
   expect(item.rows.map((entry) => 'status' in entry && entry.status)).toEqual(['present', 'leave', 'unknown', 'unknown']);
@@ -234,6 +276,55 @@ it('rejects an oversized PDF roster without truncating employees', async () => {
   } finally {
     await db.employee.deleteMany({ where: { employeeCode: { startsWith: prefix } } });
   }
+});
+
+it('shares full-shift rules across formats at the Jakarta leap-day boundary', async () => {
+  const worker = await db.employee.create({ data: { name: 'Riwayat Simulasi', position: 'Simulasi' } });
+  const days = ['2020-02-26', '2020-02-27', '2020-02-28', '2020-02-29'];
+  for (const date of days) await shift(date);
+  const event = await db.auditEvent.create({ data: { action: 'fixture.employment', targetType: 'employee', targetId: String(worker.id) } });
+  const interval = (employed: boolean, from: string, to: string) => ({
+    employeeId: worker.id, employed, effectiveFrom: new Date(from), effectiveTo: new Date(to),
+    openedEventId: event.id, closedEventId: event.id,
+  });
+  await db.employeeEmploymentInterval.createMany({ data: [
+    interval(true, '2020-02-26T01:00Z', '2020-02-26T09:00Z'),
+    interval(false, '2020-02-27T01:00Z', '2020-02-27T09:00Z'),
+    interval(true, '2020-02-28T01:00:00.001Z', '2020-02-28T09:00Z'),
+    interval(true, '2020-02-29T01:00Z', '2020-02-29T09:00Z'),
+  ] });
+  const clock = vi.spyOn(app!.get(ReportingClock), 'instant');
+  const data = app!.get(PdfData);
+  try {
+    for (const instant of ['2020-02-28T16:59:59.999999Z', '2020-02-28T17:00:00.000000Z', '2020-02-28T17:00:00.000001Z']) {
+      clock.mockReturnValue(Prisma.sql`${instant}::timestamptz`);
+      const beforeBoundary = instant.includes('16:59');
+      const through = beforeBoundary ? days[2] : days[3];
+      const expected = ['absent', 'off', beforeBoundary ? 'pending' : 'unknown', 'pending'];
+      expect((await report(admin, days[0], days[3], worker.employeeCode)).days.map((day) => day.status)).toEqual(expected);
+      const pdf = await data.snapshot({ kind: 'individual', employeeCode: worker.employeeCode, from: days[0], to: through });
+      expect(pdf.rows.map((row) => 'status' in row ? row.status : null)).toEqual(expected.slice(0, beforeBoundary ? 3 : 4));
+      const daily = await data.snapshot({ kind: 'daily', date: through });
+      expect(daily.rows.find((row) => row.employeeCode === worker.employeeCode)).toMatchObject({ status: 'pending' });
+      const monthly = await data.snapshot({ kind: 'monthly', month: '2020-02' });
+      expect(monthly.to).toBe(through);
+      expect(monthly.rows.find((row) => row.employeeCode === worker.employeeCode)).toMatchObject({ absent: 1 });
+    }
+    clock.mockReturnValue(Prisma.sql`'2020-03-01T00:00:00Z'::timestamptz`);
+    await db.employee.update({ where: { id: worker.id }, data: { name: 'Nama Simulasi Diperbarui' } });
+    expect((await report(admin, days[0], days[3], worker.employeeCode)).days.map((day) => day.status))
+      .toEqual(['absent', 'off', 'unknown', 'absent']);
+    const inactiveDay = dateOnly(days[1]);
+    const proposed = await db.leaveRequest.create({ data: {
+      employeeId: worker.id, startDate: inactiveDay, endDate: inactiveDay, category: 'izin', reason: 'Simulasi gap',
+    } });
+    await rejected(await decision(String(proposed.id), 'approve'), 409, leaveErrors.schedule);
+    await db.leaveRequest.update({ where: { id: proposed.id }, data: {
+      status: 'approved', decidedById: admin.id, decidedAt: new Date('2020-02-25T00:00Z'),
+    } });
+    await db.leaveDay.create({ data: { leaveRequestId: proposed.id, employeeId: worker.id, businessDate: inactiveDay } });
+    expect((await report(admin, days[1], days[1], worker.employeeCode)).days[0].status).toBe('leave');
+  } finally { clock.mockRestore(); }
 });
 
 async function challenge(purpose: AttendanceEvent = 'check_in') {
@@ -665,8 +756,8 @@ it('reconciles attendance, rejected leave, pending leave and unknown employment'
   await rejected(await decision(rejectedId, 'reject', 'Simulasi penolakan'), 200);
   await newRequest(staff, { ...leaveInput(), startDate: days[3], endDate: days[3] });
   const result = await report(admin, days[0], days[4], worker.employeeCode);
-  expect(result.days.map((day) => day.status)).toEqual(['present', 'late', 'absent', 'absent', 'off']);
-  expect(result.counts).toEqual({ present: 1, late: 1, leave: 0, absent: 2, off: 1, pending: 0, unknown: 0 });
+  expect(result.days.map((day) => day.status)).toEqual(['present', 'late', 'unknown', 'unknown', 'off']);
+  expect(result.counts).toEqual({ present: 1, late: 1, leave: 0, absent: 0, off: 1, pending: 0, unknown: 2 });
   await db.employee.update({ where: { id: staff.employeeId }, data: { active: false } });
   expect((await report(admin, days[2], days[2], worker.employeeCode)).days[0].status).toBe('unknown');
 });

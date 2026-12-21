@@ -84,6 +84,19 @@ case ${1:-} in
     cat "$RUNNER_TEMP/migration-history.txt"
     [[ $(owner_sql -d sipdes -Atc \
       "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL") == 0 ]]
+    # Rehearse upgrading a populated baseline separately from the Prisma replay.
+    docker exec "$container" createdb -U sipdes -T template0 sipdes_upgrade
+    for migration in apps/api/prisma/migrations/*/migration.sql; do
+      if [[ $migration == */20261221010000_historical_employment/* ]]; then break; fi
+      owner_sql -d sipdes_upgrade < "$migration" > /dev/null
+    done
+    owner_sql -d sipdes_upgrade -c "INSERT INTO employees(employee_code, name, position, active)
+      VALUES ('SIM-LEGACY-A','Simulasi Aktif','Simulasi',true), ('SIM-LEGACY-I','Simulasi Nonaktif','Simulasi',false)"
+    owner_sql -d sipdes_upgrade < "$migration" > /dev/null
+    [[ $(owner_sql -d sipdes_upgrade -Atc "SELECT count(*) FROM employee_employment_intervals") == 0 ]]
+    [[ $(owner_sql -d sipdes_upgrade -Atc "SELECT count(*) FROM employees
+      WHERE (employee_code='SIM-LEGACY-A' AND active) OR (employee_code='SIM-LEGACY-I' AND NOT active)") == 2 ]]
+    echo "Populated baseline upgrade preserved both statuses and created no legacy intervals."
     ;;
   grants)
     verify_container
@@ -100,6 +113,12 @@ case ${1:-} in
     runtime_sql -c 'SELECT id FROM public.users FOR NO KEY UPDATE'
     runtime_sql -c 'SELECT id, employee_code, name, version FROM public.employees'
     runtime_sql -c 'SELECT employee_id, business_date FROM public.leave_days'
+    runtime_sql -c 'SELECT employee_id, employed, effective_from, effective_to FROM public.employee_employment_intervals'
+    [[ $(runtime_sql -Atc "SELECT outcome FROM public.apply_employment_change(
+      0,0,NULL,NULL,true,'SIM-DENIED','Simulasi','Simulasi')") == unauthorized ]]
+    [[ $(owner_sql -d sipdes -Atc "SELECT count(*) FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+      WHERE p.oid='public.apply_employment_change(bigint,bigint,bigint,integer,boolean,text,text,text)'::regprocedure
+      AND a.grantee=0 AND a.privilege_type='EXECUTE'") == 0 ]]
     denied 'CREATE TABLE public.runtime_ddl_probe (id int)'
     denied 'CREATE TEMP TABLE runtime_temp_probe (id int)'
     denied 'UPDATE public.users SET password_hash = NULL'
@@ -107,6 +126,12 @@ case ${1:-} in
     denied 'SELECT * FROM public.employees'
     denied 'UPDATE public.employees SET user_id = NULL'
     denied 'UPDATE public.employees SET version = 1'
+    denied 'UPDATE public.employees SET active = false'
+    denied "INSERT INTO public.employees(employee_code, name, position) VALUES ('SIM-DENIED','Simulasi','Simulasi')"
+    denied 'INSERT INTO public.employee_employment_intervals DEFAULT VALUES'
+    denied 'UPDATE public.employee_employment_intervals SET employed = false'
+    denied 'DELETE FROM public.employee_employment_intervals'
+    denied 'SELECT opened_event_id FROM public.employee_employment_intervals'
     denied 'DELETE FROM public.employees'
     denied 'UPDATE public.attendance SET check_in_at = now()'
     denied 'DELETE FROM public.attendance_evidence'
@@ -133,6 +158,13 @@ case ${1:-} in
       "SELECT count(*) FROM public.users WHERE username = 'synthetic-ci-restore' AND role = 'employee'") == 1 ]]
     [[ $(owner_sql -d sipdes -Atc \
       "SELECT count(*) FROM public.audit_events WHERE action IN ('auth.login_succeeded', 'auth.logout')") == 2 ]]
+    owner_sql -d sipdes -c "WITH fixture AS (
+      INSERT INTO employees(employee_code, name, position) VALUES ('SIM-RESTORE-HISTORY','Simulasi','Simulasi') RETURNING id
+    ), event AS (
+      INSERT INTO audit_events(action,target_type,target_id) SELECT 'fixture.employment','employee',id::text FROM fixture
+      RETURNING id,target_id
+    ) INSERT INTO employee_employment_intervals(employee_id,employed,effective_from,opened_event_id)
+      SELECT target_id::bigint,true,'2024-02-29T01:00:00Z',id FROM event"
     docker exec "$container" pg_dump -U sipdes --format=custom sipdes > "$scratch/backup.dump"
     docker exec "$container" createdb -U sipdes -T template0 sipdes_restore
     docker exec -i "$container" pg_restore -U sipdes --exit-on-error --single-transaction \
@@ -140,6 +172,10 @@ case ${1:-} in
     diff -u "$RUNNER_TEMP/migration-history.txt" <(history sipdes_restore)
     [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM leave_requests WHERE status='pending' AND reason='Simulasi pemulihan'") == 1 ]]
     [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM audit_events WHERE action='leave.created'") == 1 ]]
+    [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM employee_employment_intervals i
+      JOIN employees e ON e.id=i.employee_id WHERE e.employee_code='SIM-RESTORE-HISTORY' AND i.employed") == 1 ]]
+    [[ $(owner_sql -d sipdes_restore -Atc "SELECT count(*) FROM pg_constraint
+      WHERE conrelid='public.employee_employment_intervals'::regclass AND conname='employment_no_overlap' AND contype='x'") == 1 ]]
 
     # A fixed pg_dump restrict key is used for byte comparison of disposable synthetic dumps.
     docker exec "$container" pg_dump -U sipdes --restrict-key=sipdesCI sipdes > "$scratch/source.sql"

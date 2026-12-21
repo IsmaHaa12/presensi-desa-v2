@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import {
   employeeErrors, type Employee, type EmployeeCreate, type EmployeeListQuery, type EmployeePage,
   type EmployeeProvision, type EmployeeStatusChange, type EmployeeUpdate,
@@ -13,8 +13,7 @@ const employeeSelection = {
   id: true, employeeCode: true, name: true, position: true, active: true, version: true, userId: true, updatedAt: true,
 } satisfies Prisma.EmployeeSelect;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof employeeSelection }>;
-type EmployeeAction = 'employee.created' | 'employee.updated' | 'employee.activated'
-  | 'employee.deactivated' | 'employee.account_provisioned';
+type EmployeeAction = 'employee.updated' | 'employee.account_provisioned';
 
 function toEmployee(row: EmployeeRow): Employee {
   return {
@@ -51,22 +50,11 @@ export class EmployeeService {
   }
 
   async create(actor: AuthenticatedSession, input: EmployeeCreate) {
-    return this.write(actor, async (tx) => {
-      // Keep generated status, timestamps and version outside the runtime's INSERT grant.
-      const [record] = await tx.$queryRaw<{ id: bigint }[]>`
-        INSERT INTO ${this.db.table('employees')} (employee_code, name, position)
-        VALUES (${input.employeeCode}, ${input.name}, ${input.position})
-        ON CONFLICT (employee_code) DO NOTHING
-        RETURNING id
-      `;
-      if (!record) throw new ConflictException(employeeErrors.duplicateCode);
-      await this.audit(tx, actor, record.id, 'employee.created');
-      return toEmployee(await this.requireEmployee(tx, record.id));
-    });
+    return this.lifecycle(actor, null, null, true, input);
   }
 
   async update(actor: AuthenticatedSession, id: bigint, { version, ...changes }: EmployeeUpdate) {
-    return this.write(actor, async (tx) => {
+    return this.write(actor, id, async (tx) => {
       this.requireVersion(await this.requireEmployee(tx, id), version);
       const row = await tx.employee.update({ where: { id, version }, data: changes, select: employeeSelection });
       await this.audit(tx, actor, id, 'employee.updated', { fields: Object.keys(changes) });
@@ -75,25 +63,13 @@ export class EmployeeService {
   }
 
   async changeStatus(actor: AuthenticatedSession, id: bigint, { version, status }: EmployeeStatusChange) {
-    return this.write(actor, async (tx) => {
-      const current = await this.requireEmployee(tx, id);
-      this.requireVersion(current, version);
-      const active = status === 'active';
-      if (current.active === active || (current.userId !== null && !await tx.user.findFirst({
-        where: { id: current.userId, role: 'employee' }, select: { id: true },
-      }))) {
-        throw new ConflictException(employeeErrors.status);
-      }
-      const row = await tx.employee.update({ where: { id, version }, data: { active }, select: employeeSelection });
-      await this.audit(tx, actor, id, active ? 'employee.activated' : 'employee.deactivated');
-      return toEmployee(row);
-    });
+    return this.lifecycle(actor, id, version, status === 'active');
   }
 
   async provision(actor: AuthenticatedSession, id: bigint, input: EmployeeProvision) {
     this.requireProvisionable(await this.requireEmployee(this.db, id), input.version);
     const digest = await this.passwords.hash(input.password);
-    return this.write(actor, async (tx) => {
+    return this.write(actor, id, async (tx) => {
       this.requireProvisionable(await this.requireEmployee(tx, id), input.version);
       const [result] = await tx.$queryRaw<{ status: string }[]>`
         SELECT ${this.db.table('provision_employee_account')}(
@@ -122,9 +98,32 @@ export class EmployeeService {
     if (!row.active || row.userId !== null) throw new ConflictException(employeeErrors.account);
   }
 
-  private async write<T>(actor: AuthenticatedSession, mutate: (tx: Prisma.TransactionClient) => Promise<T>) {
+  private async lifecycle(actor: AuthenticatedSession, id: bigint | null, version: number | null, active: boolean,
+    input?: EmployeeCreate) {
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '1200ms'`;
+      const [result] = await tx.$queryRaw<{ outcome: string; result_id: bigint }[]>`
+        SELECT * FROM ${this.db.table('apply_employment_change')}(
+          ${actor.userId}, ${actor.sessionId}, ${id}::bigint, ${version}::integer, ${active},
+          ${input?.employeeCode ?? null}::text, ${input?.name ?? null}::text, ${input?.position ?? null}::text)
+      `.catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && ['23P01', '55P03'].includes(String(error.meta?.code))) {
+          throw new ConflictException(employeeErrors.changed);
+        }
+        throw error;
+      });
+      if (result.outcome === 'unauthorized') throw new UnauthorizedException('Authentication required.');
+      if (result.outcome === 'missing') throw new NotFoundException(employeeErrors.notFound);
+      if (result.outcome === 'duplicate') throw new ConflictException(employeeErrors.duplicateCode);
+      if (result.outcome !== 'ok') throw new ConflictException(employeeErrors.status);
+      return toEmployee(await this.requireEmployee(tx, result.result_id));
+    });
+  }
+
+  private async write<T>(actor: AuthenticatedSession, id: bigint, mutate: (tx: Prisma.TransactionClient) => Promise<T>) {
     try {
       return await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM ${this.db.table('employees')} WHERE id = ${id} FOR NO KEY UPDATE`;
         await requireTransactionSession(this.db, tx, actor, 'admin');
         return mutate(tx);
       });

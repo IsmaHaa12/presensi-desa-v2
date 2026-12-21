@@ -11,7 +11,7 @@ import {
 
 const labels: Record<AttendanceReport['days'][number]['status'], string> = {
   present: 'Hadir', late: 'Terlambat', leave: 'Izin disetujui', absent: 'Tidak hadir',
-  off: 'Di luar jadwal', pending: 'Belum selesai', unknown: 'Status kerja belum pasti',
+  off: 'Di luar kewajiban', pending: 'Belum selesai', unknown: 'Status kerja belum pasti',
 };
 const clock = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', dateStyle: 'short' });

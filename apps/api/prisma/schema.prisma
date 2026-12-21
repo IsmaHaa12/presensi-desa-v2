@@ -139,9 +139,26 @@ model Employee {
   leaveRequests LeaveRequest[]
   leaveDays     LeaveDay[]
   qrUses        AttendanceQrUse[]
+  employment    EmployeeEmploymentInterval[]
 
   @@index([active, id])
   @@map("employees")
+}
+
+model EmployeeEmploymentInterval {
+  id            BigInt      @id @default(autoincrement())
+  employeeId    BigInt      @map("employee_id")
+  employed      Boolean
+  effectiveFrom DateTime    @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime?   @map("effective_to") @db.Timestamptz(6)
+  openedEventId BigInt      @map("opened_event_id")
+  closedEventId BigInt?     @map("closed_event_id")
+  employee      Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  openedEvent   AuditEvent  @relation("employmentOpened", fields: [openedEventId], references: [id], onDelete: Restrict)
+  closedEvent   AuditEvent? @relation("employmentClosed", fields: [closedEventId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, effectiveFrom], map: "employment_employee_start_idx")
+  @@map("employee_employment_intervals")
 }
 
 model WorkSchedule {
@@ -268,6 +285,8 @@ model AuditEvent {
   metadata    Json     @default("{}") @db.JsonB
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employmentOpened EmployeeEmploymentInterval[] @relation("employmentOpened")
+  employmentClosed EmployeeEmploymentInterval[] @relation("employmentClosed")
 
   @@index([targetType, targetId, createdAt])
   @@index([actorUserId, createdAt])
