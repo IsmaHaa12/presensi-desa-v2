@@ -38,6 +38,8 @@ jobs:
         run: pnpm install --frozen-lockfile --strict-peer-dependencies --engine-strict
       - name: Strict TypeScript checks
         run: pnpm typecheck
+      - name: Device preview access checks
+        run: pnpm --filter @sipdes/web exec node --test test/device-preview.test.mjs
       - name: Production builds
         run: pnpm build
       - name: Start disposable PostgreSQL
