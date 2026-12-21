@@ -20,6 +20,9 @@
 *.dump
 *.pem
 *.key
+*.pfx
+*.p12
+*.dpapi
 /auth.json
 /.phpunit.cache/
 /.phpunit.result.cache
