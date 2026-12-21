@@ -56,7 +56,7 @@ it('renders 500 long daily rows on A4 with repeated headers and clear footers', 
 it('renders monthly exception counts and preserves individual and empty headers', async () => {
   const monthly: PdfSnapshot = { ...period, from: '2024-02-01', kind: 'monthly', rows: [{
     name: day.name, position: day.position, employeeCode: day.employeeCode, hadir: 4,
-    izin: 1, sakit: 0, cuti: 0, dinas: 0, unknown: 2, off: 20, pending: 0, unresolved: 2, missingCheckout: 3,
+    izin: 1, sakit: 0, cuti: 0, dinas: 0, absent: 2, assessed: 3, unknown: 2, off: 18, pending: 0, unresolved: 2, missingCheckout: 3,
   }] };
   const monthText = pages(await renderAttendancePdf(monthly, signal))[0];
   expect(monthText).toContain('Hadir Ijin Sakit Cuti Dinas TK Ket.');

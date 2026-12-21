@@ -2,7 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { reportErrors, type AttendanceReport } from '@sipdes/contracts';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { calendarJoin, coveredLeave } from './reporting-sql.js';
+import { calendarJoin, coveredLeave, reportDayStatus, ReportingClock } from './reporting-sql.js';
 
 type Scope = { userId: bigint } | { employeeCode: string };
 type Row = AttendanceReport['employee'] & {
@@ -14,7 +14,8 @@ type Row = AttendanceReport['employee'] & {
 
 @Injectable()
 export class ReportingService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(ReportingClock) private readonly clock: ReportingClock) {}
 
   async attendance({ from, to }: { from: string; to: string }, scope: Scope): Promise<AttendanceReport> {
     const owner = 'userId' in scope
@@ -25,18 +26,13 @@ export class ReportingService {
       WITH days AS (
         SELECT ${from}::date + day_offset AS day
         FROM generate_series(0, ${to}::date - ${from}::date) AS date_offsets(day_offset)
+      ), moment AS (
+        SELECT (${this.clock.instant()} AT TIME ZONE 'Asia/Jakarta')::date AS today
       )
       SELECT e.name, e.employee_code AS "employeeCode", to_char(d.day, 'YYYY-MM-DD') AS date,
         a.check_in_at AS "checkInAt", a.check_out_at AS "checkOutAt",
-        CASE
-          WHEN a.id IS NOT NULL THEN a.status::text
-          WHEN approved.on_day THEN 'leave'
-          WHEN NOT calendar.on_day THEN 'off'
-          WHEN d.day >= (statement_timestamp() AT TIME ZONE 'Asia/Jakarta')::date THEN 'pending'
-          WHEN NOT e.active OR d.day <= (e.updated_at AT TIME ZONE 'Asia/Jakarta')::date THEN 'unknown'
-          ELSE 'absent'
-        END AS status
-      FROM ${this.db.table('employees')} e CROSS JOIN days d
+        ${reportDayStatus} AS status
+      FROM ${this.db.table('employees')} e CROSS JOIN days d CROSS JOIN moment m
       LEFT JOIN ${this.db.table('attendance')} a ON a.employee_id = e.id AND a.business_date = d.day
       ${calendarJoin(this.db)}
       CROSS JOIN LATERAL (

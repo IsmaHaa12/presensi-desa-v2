@@ -107,7 +107,7 @@ describe('initial PostgreSQL migration', () => {
     `;
     expect(tables.map(({ table_name }) => table_name)).toEqual([
       '_prisma_migrations', 'admin_mfa', 'attendance', 'attendance_evidence', 'attendance_qr_uses', 'audit_events', 'auth_login_limits',
-      'auth_mfa_challenges', 'auth_recovery_codes', 'auth_sessions', 'employees', 'holidays',
+      'auth_mfa_challenges', 'auth_recovery_codes', 'auth_sessions', 'employee_employment_intervals', 'employees', 'holidays',
       'idempotency_keys', 'leave_days', 'leave_requests', 'qr_challenges', 'settings', 'users', 'work_schedules',
     ]);
     const columns = await database.$queryRaw<{

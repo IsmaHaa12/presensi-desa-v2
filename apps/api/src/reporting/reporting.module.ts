@@ -6,10 +6,11 @@ import { PdfData } from './pdf-data.js';
 import { PdfExports } from './pdf-exports.js';
 import { ReportingController } from './reporting.controller.js';
 import { ReportingService } from './reporting.service.js';
+import { ReportingClock } from './reporting-sql.js';
 
 @Module({
   imports: [DatabaseModule, AuthModule],
   controllers: [ReportingController, PdfController],
-  providers: [ReportingService, PdfData, PdfExports],
+  providers: [ReportingService, PdfData, PdfExports, ReportingClock],
 })
 export class ReportingModule {}
