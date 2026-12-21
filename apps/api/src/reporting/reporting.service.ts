@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { reportErrors, type AttendanceReport } from '@sipdes/contracts';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { calendarJoin, coveredLeave } from './reporting-sql.js';
 
 type Scope = { userId: bigint } | { employeeCode: string };
 type Row = AttendanceReport['employee'] & {
@@ -37,26 +38,11 @@ export class ReportingService {
         END AS status
       FROM ${this.db.table('employees')} e CROSS JOIN days d
       LEFT JOIN ${this.db.table('attendance')} a ON a.employee_id = e.id AND a.business_date = d.day
-      CROSS JOIN LATERAL (
-        SELECT EXISTS (
-          SELECT FROM ${this.db.table('work_schedules')} w
-          WHERE w.weekday = extract(isodow FROM d.day) AND w.effective_from <= d.day
-            AND (w.effective_to IS NULL OR w.effective_to >= d.day)
-        ) AND NOT EXISTS (
-          SELECT FROM ${this.db.table('holidays')} h WHERE h.business_date = d.day
-        ) AS on_day
-      ) calendar
+      ${calendarJoin(this.db)}
       CROSS JOIN LATERAL (
         SELECT EXISTS (
           SELECT FROM ${this.db.table('leave_requests')} r
-          WHERE r.employee_id = e.id AND d.day BETWEEN r.start_date AND r.end_date AND (
-            (r.status = 'approved' AND (calendar.on_day OR EXISTS (
-              SELECT FROM ${this.db.table('leave_days')} ld
-              WHERE ld.employee_id = e.id AND ld.business_date = d.day AND ld.leave_request_id = r.id
-            )))
-            OR (r.status = 'cancelled' AND d.day < (r.revoked_at AT TIME ZONE 'Asia/Jakarta')::date
-              AND (calendar.on_day OR d.day = ANY(r.revoked_workdays)))
-          )
+          WHERE ${coveredLeave(this.db)}
         ) AS on_day
       ) approved
       WHERE ${owner}

@@ -5,7 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   attendanceErrors, attendanceHistorySchema, qrChallengeSchema, receiptSchema, type AttendanceEvent, type Role,
 } from '@sipdes/contracts';
-import { attendanceReport, leaveDetail, leaveErrors, leaveId, leavePage } from '@sipdes/contracts';
+import { attendanceReport, leaveDetail, leaveErrors, leaveId, leavePage, pdfReportResponse } from '@sipdes/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -15,6 +15,7 @@ import { tokenDigest } from '../src/auth/auth-http.js';
 import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
+import { PdfData } from '../src/reporting/pdf-data.js';
 import { createEvidenceFixture } from './evidence-fixture.js';
 import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
 
@@ -122,6 +123,118 @@ function json(path: string, caller: Actor, payload: unknown, method = 'POST') {
     method, body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
   });
 }
+
+const pdfPath = '/reports/attendance/pdf';
+const preparePdf = (caller: Actor, body: unknown) => write(pdfPath, caller, {
+  headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+const readPdf = (caller: Actor, reportId: string, mode = 'preview') => fetch(api + pdfPath + '/' + mode, {
+  headers: { cookie: caller.cookie, 'X-Sipdes-Report': reportId },
+});
+
+it('exports an empty office PDF with MFA and rejects other sessions, expiry, and revocation', async () => {
+  const owner = await actor('admin');
+  const employee = await db.user.create({ data: {
+    username: 'synthetic-' + randomUUID(), passwordHash: 'fixture-no-password', role: 'employee',
+  } });
+  const other = await actor('admin');
+  const token = randomBytes(32).toString('base64url');
+  const session = (userId: bigint, mfa: boolean) => db.authSession.create({ data: {
+    userId, tokenDigest: tokenDigest(token), idleExpiresAt: new Date(Date.now() + 60_000),
+    absoluteExpiresAt: new Date(Date.now() + 300_000), mfaVerifiedAt: mfa ? new Date() : null,
+  } });
+  const caller = { id: employee.id, cookie: 'sipdes_local_session=' + token };
+  const employeeSession = await session(employee.id, false);
+  const input = { kind: 'daily', date: '2024-02-29' };
+  expect((await preparePdf(caller, input)).status).toBe(403);
+  expect((await get(pdfPath + '/preview')).status).toBe(401);
+  expect((await fetch(api + pdfPath, { method: 'POST', headers: {
+    cookie: owner.cookie, origin: browserOrigin, 'content-type': 'application/json',
+  }, body: JSON.stringify(input) })).status).toBe(403);
+  expect((await preparePdf(owner, { ...input, date: '2023-02-29' })).status).toBe(400);
+  const made = await preparePdf(owner, input);
+  expect(made.status).toBe(201);
+  expect(made.headers.get('cache-control')).toContain('no-store');
+  const prepared = pdfReportResponse.parse(await made.json());
+  expect(prepared.empty).toBe(true);
+  expect((await readPdf(other, prepared.reportId)).status).toBe(404);
+  expect((await readPdf(caller, prepared.reportId)).status).toBe(403);
+  await db.authSession.delete({ where: { id: employeeSession.id } });
+  await session(owner.id, true);
+  expect((await readPdf({ ...caller, id: owner.id }, prepared.reportId)).status).toBe(404);
+  const inline = await readPdf(owner, prepared.reportId);
+  const download = await readPdf(owner, prepared.reportId, 'download');
+  expect(inline.headers.get('content-disposition')).toMatch(/^inline;/);
+  expect(download.headers.get('content-disposition')).toMatch(/^attachment;/);
+  expect(inline.headers.get('cache-control')).toBe('private, no-store');
+  const bytes = Buffer.from(await inline.arrayBuffer());
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+  const pretendExpiry = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(prepared.expiresAt) + 1);
+  try {
+    expect((await readPdf(owner, prepared.reportId)).status).toBe(404);
+  } finally { pretendExpiry.mockRestore(); }
+  const again = pdfReportResponse.parse(await (await preparePdf(owner, input)).json());
+  await db.authSession.updateMany({ where: { userId: owner.id }, data: { revokedAt: new Date() } });
+  expect((await readPdf(owner, again.reportId)).status).toBe(401);
+});
+
+it('reconciles leap-month PDF snapshots with attendance, leave, and unknown history', async () => {
+  const staff = await db.employee.create({ data: {
+    employeeCode: 'SIM-PDF-COUNT', name: 'Pegawai PDF Simulasi', position: 'Jabatan simulasi', active: false,
+  } });
+  for (const date of ['2024-02-26', '2024-02-27', '2024-02-28', '2024-02-29']) await shift(date);
+  await db.attendance.create({ data: {
+    employeeId: staff.id, businessDate: dateOnly('2024-02-26'),
+    checkInAt: new Date('2024-02-26T01:03Z'), status: 'present',
+    scheduledStartAt: new Date('2024-02-26T01:00Z'), scheduledEndAt: new Date('2024-02-26T09:00Z'), graceMinutes: 5,
+  } });
+  await db.leaveRequest.create({ data: {
+    employeeId: staff.id, category: 'sakit', startDate: dateOnly('2024-02-27'), endDate: dateOnly('2024-02-28'),
+    status: 'cancelled', reason: 'Rahasia sintetis', decidedById: admin.id, decidedAt: new Date('2024-02-25T01:00Z'),
+    revokedAt: new Date('2024-02-27T17:00Z'), revokedWorkdays: [dateOnly('2024-02-27'), dateOnly('2024-02-28')],
+  } });
+  const data = app!.get(PdfData);
+  const month = await data.snapshot({ kind: 'monthly', month: '2024-02' });
+  expect(month.to).toBe('2024-02-29');
+  if (month.kind !== 'monthly') throw new Error('Expected monthly snapshot.');
+  const row = month.rows.find(({ employeeCode }) => employeeCode === staff.employeeCode)!;
+  expect(row).toMatchObject({ hadir: 1, sakit: 1, missingCheckout: 1, unknown: 2, off: 25, pending: 0, unresolved: 0 });
+  expect(row.hadir + row.izin + row.sakit + row.cuti + row.dinas + row.unknown + row.off + row.pending + row.unresolved).toBe(29);
+  expect(JSON.stringify(month)).not.toContain('Rahasia sintetis');
+  const item = await data.snapshot({ kind: 'individual', employeeCode: staff.employeeCode, from: '2024-02-26', to: '2024-02-29' });
+  expect(item.rows.map((entry) => 'status' in entry && entry.status)).toEqual(['present', 'leave', 'unknown', 'unknown']);
+  const daily = await data.snapshot({ kind: 'daily', date: '2024-02-26' });
+  expect(daily.rows.find(({ employeeCode }) => employeeCode === staff.employeeCode)).toMatchObject({ status: 'present', checkOutAt: null });
+  await db.leaveRequest.create({ data: {
+    employeeId: staff.id, category: 'cuti', startDate: dateOnly('2024-02-27'), endDate: dateOnly('2024-02-27'),
+    status: 'cancelled', reason: 'Alasan rahasia lainnya', decidedById: admin.id, decidedAt: new Date('2024-02-25T01:00Z'),
+    revokedAt: new Date('2024-02-27T18:00Z'), revokedWorkdays: [dateOnly('2024-02-27')],
+  } });
+  const conflicting = await data.snapshot({ kind: 'monthly', month: '2024-02' });
+  expect(conflicting.rows.find(({ employeeCode }) => employeeCode === staff.employeeCode)).toMatchObject({
+    sakit: 0, cuti: 0, unresolved: 1, hadir: 1, missingCheckout: 1,
+  });
+  expect(JSON.stringify(conflicting)).not.toContain('Alasan rahasia lainnya');
+});
+
+it('rejects an oversized PDF roster without truncating employees', async () => {
+  const prefix = 'SIM-' + randomUUID().slice(0, 8).toUpperCase() + '-';
+  const existing = await db.employee.count();
+  await db.employee.createMany({ data: Array.from({ length: 500 - existing }, (_, i) => ({
+    employeeCode: prefix + i, name: 'Pegawai Simulasi ' + i, position: 'Jabatan simulasi',
+  })) });
+  try {
+    const generator = await actor('admin');
+    const large = await app!.get(PdfData).snapshot({ kind: 'monthly', month: '2024-01' });
+    expect(large.total).toBe(500);
+    expect(large.rows).toHaveLength(500);
+    await db.employee.create({ data: { employeeCode: prefix + 'EXTRA', name: 'Pegawai Simulasi', position: 'Jabatan simulasi' } });
+    expect((await preparePdf(generator, { kind: 'monthly', month: '2024-02' })).status).toBe(422);
+  } finally {
+    await db.employee.deleteMany({ where: { employeeCode: { startsWith: prefix } } });
+  }
+});
 
 async function challenge(purpose: AttendanceEvent = 'check_in') {
   const response = await json('/challenges', admin, { purpose });

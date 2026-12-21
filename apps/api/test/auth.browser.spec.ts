@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -840,4 +840,86 @@ test('worker updates wait while the current workspace is open', async ({ page })
     await expect(page.getByRole('complementary', { name: 'Pembaruan aplikasi' })).toContainText('Pembaruan tersedia.');
     await expect(page.getByRole('heading', { name: 'Masuk ke SIPDES' })).toBeVisible();
   } finally { testWorkerUpdate = false; }
+});
+
+test('administrator previews and downloads three synthetic PDFs without caching them', async ({ page }) => {
+  const reportDate = '2024-02-29';
+  const { id, employeeCode } = await db!.employee.create({ data: {
+    name: 'Pegawai Simulasi Pasir', position: 'Jabatan simulasi', employeeCode: 'SIM-PDF-001',
+  } });
+  await db!.attendance.create({ data: {
+    employeeId: id, businessDate: dateOnly(reportDate), status: 'present', graceMinutes: 5,
+    checkInAt: new Date(reportDate + 'T01:04Z'), scheduledStartAt: new Date(reportDate + 'T01:00Z'),
+    scheduledEndAt: new Date(reportDate + 'T09:00Z'),
+  } });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAdministrator(page);
+  await page.getByRole('heading', { name: 'Dasbor administrator' }).or(page.getByRole('link', { name: 'Data pegawai', exact: true })).first().waitFor();
+  await page.goto(origin + '/dashboard/admin/laporan');
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const panel = page.getByRole('region', { name: 'Dokumen PDF simulasi' });
+  const folder = join(test.info().project.outputDir, 'pdf-reports');
+  await mkdir(folder, { recursive: true });
+  let exportId = '';
+  let pdfTab: Page | undefined;
+  for (const kind of ['daily', 'monthly', 'individual']) {
+    await panel.getByLabel('Jenis laporan PDF').selectOption(kind);
+    if (kind === 'daily') await panel.getByLabel('Tanggal laporan PDF').fill(reportDate);
+    if (kind === 'monthly') await panel.getByLabel('Bulan laporan PDF').fill('2024-02');
+    if (kind === 'individual') {
+      await panel.getByLabel('Kode pegawai PDF').fill(employeeCode);
+      await panel.getByLabel('Tanggal mulai PDF').fill('2024-02-01');
+      await panel.getByLabel('Tanggal selesai PDF').fill(reportDate);
+    }
+    await panel.getByRole('button', { name: 'Siapkan PDF' }).click();
+    await expect(panel.getByRole('status')).toHaveText('PDF simulasi siap.');
+    if (kind === 'daily') {
+      const previewResponse = page.waitForResponse((response) => response.url().endsWith('/pdf/preview'));
+      const previewTab = page.waitForEvent('popup');
+      const logicalPreview = page.evaluate(() => new Promise<{ type: string; bytes: number }>((resolve) => {
+        const original = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          if (blob instanceof Blob && blob.type === 'application/pdf') {
+            URL.createObjectURL = original;
+            resolve({ type: blob.type, bytes: blob.size });
+          }
+          return original(blob);
+        };
+      }));
+      await panel.getByRole('button', { name: 'Preview PDF' }).click();
+      const [response, tab] = await Promise.all([previewResponse, previewTab]);
+      pdfTab = tab;
+      expect(response.ok()).toBe(true);
+      exportId = (await response.request().allHeaders())['x-sipdes-report'];
+      expect(exportId).toMatch(/^[\w-]{43}$/);
+      expect(response.url()).not.toContain(exportId);
+      expect(response.headers()['cache-control']).toBe('private, no-store');
+      expect(await logicalPreview).toEqual({ type: 'application/pdf', bytes: (await response.body()).length });
+    }
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Download PDF' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('sipdes-simulasi-' + kind + '.pdf');
+    await file.saveAs(join(folder, file.suggestedFilename()));
+    expect((await readFile(join(folder, file.suggestedFilename()))).subarray(0, 5).toString()).toBe('%PDF-');
+  }
+  await panel.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(folder, 'administrator-pdf-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(folder, 'administrator-pdf-mobile.png') });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const browserState = await page.evaluate(async () => ({
+    available: (await Promise.all((await caches.keys()).map(async (name) =>
+      (await (await caches.open(name)).keys()).map((request) => new URL(request.url).pathname)))).flat().sort(),
+    stored: JSON.stringify([localStorage, sessionStorage]),
+  }));
+  expect(browserState.available).toEqual(['/pwa/offline.css', '/pwa/offline.html', '/pwa/sipdes-192.png', '/pwa/sipdes-512.png']);
+  expect(browserState.stored).not.toContain(exportId);
+  const closed = pdfTab?.isClosed() ? undefined : pdfTab?.waitForEvent('close');
+  await signOut(page);
+  await closed;
+  expect((await page.request.get(origin + '/api/reports/attendance/pdf/preview', {
+    headers: { 'X-Sipdes-Report': exportId },
+  })).status()).toBe(401);
 });

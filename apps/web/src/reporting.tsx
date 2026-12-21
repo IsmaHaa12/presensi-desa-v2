@@ -4,6 +4,7 @@ import { Icon } from './icons';
 import { AuthRequestError } from './auth-api';
 import { employeeErrorText, listEmployees } from './employee-api';
 import { AdminPageHeading } from './workspace';
+import { PdfReportPanel } from './pdf-report';
 import {
   adminReportQuery, attendanceReport, ownReportQuery, reportStatuses, type AttendanceReport, type EmployeePage,
 } from '@sipdes/contracts';
@@ -17,7 +18,7 @@ const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta',
 const dayLabel = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full' });
 const showTime = (value: string | null) => value ? clock.format(new Date(value)) : '—';
 
-function ReportEmployeeLookup({ onChoose, onExpired }: { onChoose: (code: string) => void; onExpired: () => void }) {
+function ReportEmployeeLookup({ onChoose, onExpired, pdf = false }: { onChoose: (code: string) => void; onExpired: () => void; pdf?: boolean }) {
   const [result, setResult] = useState<EmployeePage>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,8 +49,8 @@ function ReportEmployeeLookup({ onChoose, onExpired }: { onChoose: (code: string
   }
 
   return <details ref={details} className="admin-report-lookup">
-    <summary>Cari kode pegawai</summary>
-    <form role="search" aria-label="Cari pegawai untuk laporan" aria-busy={busy} onSubmit={(event) => void search(event)}>
+    <summary>{pdf ? 'Cari kode pegawai PDF' : 'Cari kode pegawai'}</summary>
+    <form role="search" aria-label={pdf ? 'Cari pegawai untuk PDF' : 'Cari pegawai untuk laporan'} aria-busy={busy} onSubmit={(event) => void search(event)}>
       <label>Nama atau nomor pegawai<input name="q" type="search" required maxLength={80} /></label>
       <button className="secondary" disabled={busy}>Cari</button>
     </form>
@@ -164,5 +165,7 @@ export function Reporting({ admin, onExpired, sessionError }: { admin: boolean; 
         </ul>
       </section>}
     </>}
+    {admin && <PdfReportPanel today={today} selectedEmployee={employeeCode} onExpired={onExpired}
+      employeeLookup={(onChoose) => <ReportEmployeeLookup onChoose={onChoose} onExpired={onExpired} pdf />} />}
   </main>;
 }
