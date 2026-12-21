@@ -67,6 +67,7 @@ Catat ID uji, model perangkat, versi OS dan browser, mode browser/PWA, pembaca l
 | --- | --- |
 | Dikonfirmasi pemilik | Akses HTTPS melalui Android, login pegawai, MFA administrator, pemasangan PWA, pemindaian QR, pengambilan swafoto, alur presensi dan izin, pratinjau dan unduhan PDF, serta alur offline dan sambung kembali. |
 | Dikonfirmasi server | Soket ponsel memakai IPv4 `10.47.180.97`, sesuai daftar akses. HTTP/2 masuk dengan `:authority` yang benar tanpa header `Host`. Keputusan gerbang akses adalah diizinkan. |
+| Pembersihan terverifikasi | Kedua proses uji dihentikan, TCP 8443 ditutup, dan kedua aturan firewall sementara dihapus. Profil Wi-Fi tetap Public dan aturan yang sudah ada tetap berlaku. Pemilik mengonfirmasi CA uji **SIPDES Phase 7C Temporary Test CA** telah dihapus dari ponsel Android. |
 | Belum dikonfirmasi | Cetak fisik A4, pembaca layar, uji aksesibilitas fisik lainnya, perangkat iOS, dan rincian skenario yang tidak dilaporkan secara terpisah seperti pembaruan PWA, penolakan izin kamera, atau verifikasi setiap format PDF pada ponsel. |
 
 HTTP/2 sempat ditolak oleh pemeriksaan `Host` di preview sebelum permintaan mencapai API. Preview kini memeriksa `:authority` untuk HTTP/2 dan `Host` untuk HTTP/1.1. Header yang bertentangan ditolak. Sumber dibaca dari soket dan alamat IPv4 yang terpetakan ke IPv6 dinormalisasi. Header forwarded tidak memengaruhi keputusan akses. Diagnostik opsional dibatasi pada 16 kombinasi dan mencatat hanya metadata koneksi yang diperlukan. Jangan bagikan log mentah.
