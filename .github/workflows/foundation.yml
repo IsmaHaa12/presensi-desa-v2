@@ -46,6 +46,16 @@ jobs:
         run: bash scripts/ci-database.sh start
       - name: Fresh deploy, repeat deploy, checksum and drift verification
         run: bash scripts/ci-database.sh migrate
+      - name: Synthetic recovery inventory and diagnostic checks
+        run: |
+          test ! -e r3b-synthetic-private && test ! -L r3b-synthetic-private || exit 1
+          cleanup_pilot() {
+            python3 -B -c "import shutil; assert shutil.rmtree.avoids_symlink_attacks; shutil.rmtree('r3b-synthetic-private')"
+            test ! -e r3b-synthetic-private && test ! -L r3b-synthetic-private
+          }
+          trap cleanup_pilot EXIT
+          python3 -B scripts/recovery-pilot/test_pilot.py
+          python3 -B scripts/recovery-pilot/pilot.py ci-postgres
       - name: PostgreSQL integration tests
         run: pnpm test:integration
       - name: Install Chromium on the CI runner

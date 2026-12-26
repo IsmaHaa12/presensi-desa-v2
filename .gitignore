@@ -39,3 +39,4 @@
 /pnpm-debug.log*
 /apps/api/src/generated/
 /.local/
+/r3b-synthetic-*/
