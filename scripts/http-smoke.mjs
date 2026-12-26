@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { resolveDatabaseUrl } from '../apps/api/dist/database/database-url.js';
+import { parseDatabaseUrl, resolveDatabaseUrl } from '../apps/api/dist/database/database-url.js';
 import {
   csrfResponseSchema, healthResponseSchema, readinessResponseSchema, sessionResponseSchema,
 } from '../packages/contracts/dist/index.js';
@@ -20,7 +20,7 @@ const origin = verifyRestrictedLogin ? 'https://sipdes.example.test' : 'http://1
 const children = [];
 const databaseUrl = resolveDatabaseUrl();
 assert(databaseUrl, 'Start PostgreSQL and configure its connection before running smoke checks');
-assert.equal(new URL(databaseUrl).hostname, '127.0.0.1', 'Smoke checks require loopback PostgreSQL');
+assert.equal(parseDatabaseUrl(databaseUrl).hostname, '127.0.0.1', 'Smoke checks require loopback PostgreSQL');
 
 async function checkPort(address) {
   const server = createServer().listen(Number(new URL(address).port), '127.0.0.1');
@@ -75,9 +75,9 @@ async function apiCheck(base, path, status, schema, expected) {
 
 async function verifyRuntimeLogin() {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
-  const runtime = new URL(databaseUrl);
+  const runtime = parseDatabaseUrl(databaseUrl);
   assert.equal(runtime.username, 'sipdes_runtime');
-  const owner = new URL(process.env.MIGRATION_DATABASE_URL);
+  const owner = parseDatabaseUrl(process.env.MIGRATION_DATABASE_URL, 'MIGRATION_DATABASE_URL');
   assert.equal(owner.username, 'sipdes_migrator');
   assert.equal(runtime.host + runtime.pathname, owner.host + owner.pathname);
   const { PrismaClient } = await import('../apps/api/dist/generated/prisma/client.js');
