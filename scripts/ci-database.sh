@@ -236,6 +236,8 @@ case ${1:-} in
       sleep 2
     done
     setup_roles "$restore_container"
+    docker exec "$restore_container" psql -X -v ON_ERROR_STOP=1 -U sipdes -d sipdes \
+      -c 'SET ROLE sipdes_owner; GRANT CONNECT ON DATABASE sipdes TO sipdes_runtime'
     docker exec -i "$restore_container" pg_restore -U sipdes_restore --role=sipdes_owner \
       --exit-on-error --single-transaction -d sipdes < "$scratch/backup.dump"
     restored_sql() {
@@ -259,8 +261,12 @@ case ${1:-} in
       FROM pg_roles WHERE rolname LIKE 'sipdes%' ORDER BY rolname"
     membership_inventory="SELECT member::regrole::text, roleid::regrole::text, admin_option, inherit_option, set_option
       FROM pg_auth_members WHERE member::regrole::text LIKE 'sipdes%' ORDER BY 1, 2"
+    database_acl="SELECT datdba::regrole::text, datacl::text FROM pg_database WHERE datname = current_database()"
     diff -u <(owner_sql -d sipdes -Atc "$role_inventory") <(restored_sql "$role_inventory")
     diff -u <(owner_sql -d sipdes -Atc "$membership_inventory") <(restored_sql "$membership_inventory")
+    diff -u <(owner_sql -d sipdes -Atc "$database_acl") <(restored_sql "$database_acl")
+    docker exec "$restore_container" psql -X -v ON_ERROR_STOP=1 -U sipdes_runtime -d sipdes \
+      -c 'SELECT id, employee_code FROM public.employees LIMIT 0'
     echo 'Independent network-isolated cluster role, membership, object ACL and data comparison passed.'
     printf 'Backup bytes: %s\nRestored schema and data fingerprint: %s\n' \
       "$(wc -c < "$scratch/backup.dump")" "$(sha256sum < "$scratch/restored.sql")"

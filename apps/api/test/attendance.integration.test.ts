@@ -18,7 +18,7 @@ import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { PdfData } from '../src/reporting/pdf-data.js';
 import { ReportingClock } from '../src/reporting/reporting-sql.js';
 import { createEvidenceFixture } from './evidence-fixture.js';
-import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
+import { applyTestRuntimeGrants, createTestDatabase, dropTestRuntimeRole } from './test-database.js';
 
 const roleName = 'sipdes_test_api_' + randomUUID().replaceAll('-', '');
 const browserOrigin = 'http://127.0.0.1:5173';
@@ -69,7 +69,7 @@ afterAll(async () => {
   try {
     await app?.close();
     await isolated?.dispose();
-    if (writtenRole) await db.$executeRaw(Prisma.raw('DROP ROLE "' + roleName + '"'));
+    if (writtenRole) await dropTestRuntimeRole(db, roleName);
   } finally {
     vi.unstubAllEnvs();
     await db?.$disconnect();

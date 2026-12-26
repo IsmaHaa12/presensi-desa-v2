@@ -8,10 +8,9 @@ import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import { createPostgresAdapter, PrismaService } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
-import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
+import { applyTestRuntimeGrants, createTestDatabase, dropTestRuntimeRole } from './test-database.js';
 
 const roleName = 'sipdes_test_api_' + randomUUID().replaceAll('-', '');
-const roleIdentifier = Prisma.raw('"' + roleName + '"');
 const browserOrigin = 'http://127.0.0.1:5173';
 const localSession = 'sipdes_local_session';
 let isolated: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
@@ -70,7 +69,7 @@ afterAll(async () => {
   try {
     await app?.close();
     await isolated?.dispose();
-    if (roleCreated && owner) await owner.$executeRaw`DROP ROLE ${roleIdentifier}`;
+    if (roleCreated && owner) await dropTestRuntimeRole(owner, roleName);
   } finally {
     vi.unstubAllEnvs();
     await owner?.$disconnect();
