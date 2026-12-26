@@ -1,0 +1,30 @@
+# Synthetic recovery inventory pilot
+
+This increment implements the inventory portion of the [coordinated recovery design](phase-7d-r3a-coordinated-recovery.md) on main baseline `648c5be2bbbf5f3c00bca07730c0e7941910dc00`. The archive contains encrypted evidence metadata. The JPEG, database dump, application credentials and enrolled factors are outside the archive. This is a same-host simulation. Off-host resilience, replacement-host MFA recovery, retention, the provisional 24-hour RPO and 8-hour RTO still require separate approvals and evidence.
+
+## Operator procedure
+
+From the trusted checkout on D: with the existing Node 22 and Python toolchain, use:
+
+```powershell
+python -B scripts/recovery-pilot/test_pilot.py
+python -B scripts/recovery-pilot/pilot.py demo
+```
+
+Each command claims a fresh, exclusive numbered slot in the repository. A slot is never adopted for writing. The demo creates its own small synthetic JPEG copy and in-memory SQLite source. The CI-only mode checks the disposable container identity, run label, image pin, tmpfs and source size before cloning the runner database. It seeds the clone and reconciles a repeatable-read, read-only PostgreSQL projection of object key, MIME, byte length and SHA-256. The pilot accepts no DSN, file selection, evidence root or destination path.
+
+Record the two values printed after **Public verification selector** with the simulated deputy outside the archive. Verify from a fresh process with `python -B scripts/recovery-pilot/pilot.py verify SLOT FINGERPRINT`, substituting the recorded values. Accept only exit zero. Use the independently recorded fingerprint even when a copied archive offers a replacement. Keep all generated files private. For cleanup, close the verifier, identify the exact slots created, confirm their absolute paths within this checkout and inspect for unexpected entries or reparse points. Remove only those verified disposable fixtures. An interrupted slot is consumed. Investigate unexpected objects before cleanup. No automated retention job is included.
+
+## Integrity and custody
+
+The operator signs a manifest binding the format, synthetic scope, generation, archive key version, ciphertext digest and length. The custodian verifies sealed inventory bytes before issuing a separately signed receipt binding that generation to the signed manifest. The destination creates an exclusive completion marker last. Readers verify the external trust fingerprint, both signatures, receipt, marker, ciphertext, authenticated decryption and strict inventory grammar. A partial write or missing artifact fails verification. The trust record and synthetic escrow key are in separate directories outside the archive. Signing keys live in memory. The records-authority fixture has an empty disposition list. All four roles share one OS principal in this simulation.
+
+The installed Node native Web Crypto provider performs single-use-generation AES-256-GCM encryption with a random 96-bit nonce and authenticated context, and Ed25519 signatures. Python invokes a fixed helper over private pipes. No encryption package, service, host certificate or persistent MFA secret is required. This covers aggregate inventory authentication, not durable escrow management or compromised-host protection.
+
+Reconciliation checks both the database projection and the entire flat serving directory, rejecting aliases, unrecognized names, duplicates, missing files, byte discrepancies and extra entries. POSIX uses directory descriptors and no-follow opens; Windows pins directory handles against rename, checks reparse attributes on opened handles, and creates private directories with protected ACLs. Single-link regular files are checked by identity, size and modification state around reads. Inputs must be quiescent. These checks are not a coordinated snapshot of a hostile or externally writable source.
+
+## Resource limits and evidence
+
+Eight exclusive slots, 16 MiB charged writes per invocation, at most 32 records, 256 KiB per evidence object and 4 MiB total referenced bytes. The CI clone requires a template at or below 32 MiB inside the existing 512 MiB tmpfs. No additional image or dependency installation is part of the pilot. Windows verification passed 38 focused checks, including fresh-process verification, directory substitution, NTFS junctions, partial completion, independent trust and private failure diagnostics. Linux additionally exercises a file symlink. Five Windows development slots, including interrupted test fixtures, held 36 files totalling 8,422 logical bytes at the cleanup inventory; this measures payload bytes, not NTFS allocation.
+
+Do not use the pilot against development data or for service restoration. Production release, real credentials and real employee data remain NO-GO. Issue #6 stays open. The Alpine exception expires January 19, 2027 UTC; Trixie remains rejected.
