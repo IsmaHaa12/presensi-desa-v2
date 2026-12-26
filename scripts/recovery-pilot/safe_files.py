@@ -53,7 +53,7 @@ if os.name == 'nt':
             _fields_ = [('length', w.DWORD), ('descriptor', c.c_void_p), ('inherit', w.BOOL)]
 
         descriptor = c.c_void_p()
-        acl = f'D:P(A;OICI;FA;;;{sid()})(A;OICI;FA;;;SY)'
+        acl = f'O:{sid()}D:P(A;OICI;FA;;;{sid()})(A;OICI;FA;;;SY)'
         ok = adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(acl, 1, c.byref(descriptor), None)
         require(ok, 'Private directory policy unavailable.')
         try:
@@ -62,9 +62,27 @@ if os.name == 'nt':
         finally:
             kernel.LocalFree(descriptor)
 
-    def win_handle(path, directory):
+    def verify_acl(handle):
+        descriptor, owner, dacl = c.c_void_p(), c.c_void_p(), c.c_void_p()
+        rc = adv.GetSecurityInfo(w.HANDLE(handle), 1, 5, c.byref(owner), None,
+                                 c.byref(dacl), None, c.byref(descriptor))
+        require(rc == 0, 'Cannot verify private ownership.')
+        try:
+            value = w.LPWSTR()
+            require(adv.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor, 1, 5, c.byref(value), None), 'Cannot verify private ACL.')
+            try:
+                require(value.value == f'O:{sid()}D:P(A;OICI;FA;;;{sid()})(A;OICI;FA;;;SY)',
+                        'Untrusted private owner or ACL.')
+            finally:
+                kernel.LocalFree(c.cast(value, c.c_void_p))
+        finally:
+            kernel.LocalFree(descriptor)
+
+    def win_handle(path, directory, private=False):
         # No delete sharing. Inspect the opened reparse point itself, never its target.
-        handle = kernel.CreateFileW(str(path), 0x81 if directory else 0x80000000,
+        access = (0x20081 if private else 0x81) if directory else 0x80000000
+        handle = kernel.CreateFileW(str(path), access,
                                     3 if directory else 1, None, 3, 0x02200000, None)
         require(handle != c.c_void_p(-1).value, 'Pilot object unavailable.')
         attrs = (w.DWORD * 2)()
@@ -82,22 +100,32 @@ class Directory:
         self.path, self.fd = path, fd
 
     @contextmanager
-    def child(self, name, *, create=False):
+    def child(self, name, *, create=False, private=True):
         component(name)
         path = self.path / name
         if os.name == 'nt':
             if create:
                 private_mkdir(path)
-            handle = win_handle(path, True)
+            before = os.stat(path, follow_symlinks=False)
+            handle = win_handle(path, True, private)
             try:
+                require(os.path.samestat(before, os.stat(path, follow_symlinks=False)), 'Directory identity changed.')
+                if private:
+                    verify_acl(handle)
                 yield Directory(path)
             finally:
                 kernel.CloseHandle(handle)
         else:
             if create:
                 os.mkdir(name, mode=0o700, dir_fd=self.fd)
+            before = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
             fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.fd)
             try:
+                opened = os.fstat(fd)
+                require(os.path.samestat(before, opened), 'Directory identity changed.')
+                if private:
+                    require(opened.st_uid == os.geteuid() and stat.S_IMODE(opened.st_mode) == 0o700,
+                            'Untrusted private owner or permissions.')
                 yield Directory(path, fd)
             finally:
                 os.close(fd)
@@ -147,7 +175,7 @@ class Directory:
 
 
 @contextmanager
-def workspace():
+def checkout():
     # Fixed code-relative root; never resolve symlinks or accept an operator path.
     repo = Path(__file__).absolute().parents[2]
     with ExitStack() as stack:
@@ -165,3 +193,11 @@ def workspace():
             directory = Directory(repo, fd)
         # Fixed, exclusive new top-level directory: no reuse of .local or prior sets.
         yield directory
+
+
+@contextmanager
+def workspace(create=False):
+    with checkout() as repo:
+        name = 'r3b-synthetic-private'
+        with repo.child(name, create=create and not os.path.lexists(repo.path / name)) as parent:
+            yield parent

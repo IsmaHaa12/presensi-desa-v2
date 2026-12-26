@@ -17,6 +17,10 @@ Record the two values printed after **Public verification selector** with the si
 
 ## Integrity and custody
 
+Slots now live under `r3b-synthetic-private` within the checkout. Acquisition pins the parent and checks current ownership plus a protected user/SYSTEM ACL on Windows or owner-only 0700 permissions on Linux. Child identity is compared across acquisition. Fail closed if a parent is untrusted; do not relax checkout ACLs. Use the same numbered selector with the verifier. Remove only inspected disposable slots and their empty pilot parent.
+
+The external fingerprint authenticates the selected generation. It does **not** establish freshness. An older intact set intentionally verifies with its original independently held pin. A trusted latest-generation register and rollback policy remain future owner decisions.
+
 The operator signs a manifest binding the format, synthetic scope, generation, archive key version, ciphertext digest and length. The custodian verifies sealed inventory bytes before issuing a separately signed receipt binding that generation to the signed manifest. The destination creates an exclusive completion marker last. Readers verify the external trust fingerprint, both signatures, receipt, marker, ciphertext, authenticated decryption and strict inventory grammar. A partial write or missing artifact fails verification. The trust record and synthetic escrow key are in separate directories outside the archive. Signing keys live in memory. The records-authority fixture has an empty disposition list. All four roles share one OS principal in this simulation.
 
 The installed Node native Web Crypto provider performs single-use-generation AES-256-GCM encryption with a random 96-bit nonce and authenticated context, and Ed25519 signatures. Python invokes a fixed helper over private pipes. No encryption package, service, host certificate or persistent MFA secret is required. This covers aggregate inventory authentication, not durable escrow management or compromised-host protection.
@@ -28,3 +32,11 @@ Reconciliation checks both the database projection and the entire flat serving d
 Eight exclusive slots, 16 MiB charged writes per invocation, at most 32 records, 256 KiB per evidence object and 4 MiB total referenced bytes. The CI clone requires a template at or below 32 MiB inside the existing 512 MiB tmpfs. No additional image or dependency installation is part of the pilot. Windows verification passed 38 focused checks, including fresh-process verification, directory substitution, NTFS junctions, partial completion, independent trust and private failure diagnostics. Linux additionally exercises a file symlink. Five Windows development slots, including interrupted test fixtures, held 36 files totalling 8,422 logical bytes at the cleanup inventory; this measures payload bytes, not NTFS allocation.
 
 Do not use the pilot against development data or for service restoration. Production release, real credentials and real employee data remain NO-GO. Issue #6 stays open. The Alpine exception expires January 19, 2027 UTC; Trixie remains rejected.
+
+### Remediation evidence
+
+Starting from `8805ee962abfdb3957ac4b30991558f5f2a2822d`, the Docker guard checks effective server data directory, built-in tablespaces, mount declarations, mount namespace, filesystem type and actual capacity before cloning. It refuses links under the disposable data directory. The CI probe projects bounded field sizes before JSON conversion. Six rejection cases feed captured-format command observations through the clone entry point and count attempted writes. Only CI exercises the live disposable server.
+
+Both Docker and Web Crypto helpers use bounded concurrent stdout/stderr reads, a deadline and child reaping. Tests run real helpers for stdout overflow, stderr overflow and timeout. Fixed fixture acquisition checks a single regular file through pinned ancestors, a 387-byte read ceiling and the approved SHA-256. Directory replacement during acquisition must result in zero charged writes. Two independently sealed generations test manifest and receipt substitution and intentional older-set verification.
+
+The final Windows suite passed 55 checks and charged 4,755 write bytes. The cleanup inventory across development attempts contained 57 files and 13,861 logical bytes. Exact-head Linux, PostgreSQL and cleanup outcomes are recorded in Draft PR #12. These safeguards assume a trusted checkout, toolchain, OS principal and Docker daemon. The physical host, independent custody and recovery objectives remain unverified.

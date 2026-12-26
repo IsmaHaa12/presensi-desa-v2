@@ -7,12 +7,12 @@ import re
 import secrets
 import shutil
 import sqlite3
-import subprocess
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from safe_files import Rejected, require, workspace
+from safe_files import Rejected, require, workspace, checkout
+from bounded import capture
 
 HERE = Path(__file__).absolute().parent
 OBJECT = re.compile(r'attendance-[0-9a-f]{32}\.jpg')
@@ -48,10 +48,8 @@ def crypto(op, **args):
     # Private, bounded IPC. Never inherit application secrets or Node debug/preload settings.
     node = shutil.which('node')
     env = {k: os.environ[k] for k in ('SystemRoot', 'SYSTEMROOT', 'PATH') if k in os.environ}
-    p = subprocess.run([node, '--disable-warning=ExperimentalWarning', HERE / 'crypto.mjs'],
-                       input=packed(dict(op=op, **args)), capture_output=True, timeout=10, env=env)
-    require(p.returncode == 0 and len(p.stdout) <= META, 'Cryptographic verification failed.')
-    return unpack(p.stdout)
+    return unpack(capture([node, '--disable-warning=ExperimentalWarning', HERE / 'crypto.mjs'],
+                          data=packed(dict(op=op, **args)), env=env, limit=META))
 
 
 def validate(rows):
@@ -80,8 +78,17 @@ def reconcile(source, rows):
     require(source.names(MAX_ROWS) == expected.keys(), 'Serving root changed during capture.')
 
 
+def approved_fixture(directory):
+    data = directory.read('synthetic.jpg', 387)
+    require(digest(data) == 'f64c78cf7bc1a98ed3dd9ac19eab263cb2d3e81521ba4e37dfe8bb743d7f8205',
+            'Unapproved synthetic fixture.')
+    return data
+
+
 def fixture(source):
-    data = (HERE / 'synthetic.jpg').read_bytes()
+    with checkout() as repo, repo.child('scripts', private=False) as scripts, \
+            scripts.child('recovery-pilot', private=False) as directory:
+        data = approved_fixture(directory)
     key = 'attendance-' + secrets.token_hex(16) + '.jpg'
     source.write_once(key, data)
     return dict(object_key=key, mime='image/jpeg', byte_size=len(data), sha256=digest(data))
@@ -101,7 +108,7 @@ def local_rows(row):
 @contextmanager
 def disposable():
     with ExitStack() as stack:
-        repo = stack.enter_context(workspace())
+        repo = stack.enter_context(workspace(create=True))
         # Refuse accumulation of earlier runs, including concurrent processes: exclusive slots.
         # Each slot is single-use. Unknown directories are never adopted or removed.
         require(shutil.disk_usage(repo.path).free >= LIMIT, 'Insufficient free pilot storage.')

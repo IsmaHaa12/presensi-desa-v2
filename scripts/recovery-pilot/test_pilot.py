@@ -163,6 +163,8 @@ def run():
         case('private inventory diagnostics', lambda: private_failure(['-c',
             "import os,sys,pilot; sys.exit(pilot.diagnostic(lambda: pilot.validate([{'secret':os.environ['PILOT_TEST_MARKER']}])))"],
             b'Invalid inventory fields'))
+        from remediation_checks import extra
+        extra(case, rejected, dirs, generation, rows, tamper, marker)
     print(f'{passed} synthetic checks passed. Generated file payload bytes charged: {Directory.written}.')
 
 
