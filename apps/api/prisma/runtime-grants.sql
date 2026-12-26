@@ -19,7 +19,7 @@ GRANT SELECT (employee_id, employed, effective_from, effective_to)
     ON TABLE :"app_schema".employee_employment_intervals TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION :"app_schema".apply_employment_change(bigint,bigint,bigint,integer,boolean,text,text,text)
     TO :"runtime_role";
-GRANT EXECUTE ON FUNCTION :"app_schema".provision_employee_account(BIGINT, INTEGER, TEXT, TEXT) TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION :"app_schema".provision_employee_account(bigint,bigint,bigint,integer,text,text) TO :"runtime_role";
 GRANT SELECT (id, token_digest, purpose, issued_at, expires_at, revoked_at, issuer_user_id),
     INSERT (token_digest, purpose, issued_at, expires_at, issuer_user_id), UPDATE (revoked_at)
     ON TABLE :"app_schema".qr_challenges TO :"runtime_role";

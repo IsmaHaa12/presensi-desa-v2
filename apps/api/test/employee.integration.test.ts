@@ -5,8 +5,8 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { tokenDigest } from '../src/auth/auth-http.js';
 import { MfaVault, newMfaSecret } from '../src/auth/mfa-crypto.js';
-import { verifyPassword } from '../src/auth/password.js';
-import { createPostgresAdapter } from '../src/database/prisma.service.js';
+import { hashPassword, verifyPassword } from '../src/auth/password.js';
+import { createPostgresAdapter, PrismaService } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
 
@@ -255,6 +255,56 @@ it('protects an existing administrator username and permits only one concurrent 
   expect(await owner!.user.count({ where: { username: { in: accounts.map(({ username }) => username) } } })).toBe(1);
   expect(await owner!.user.findUnique({ where: { id: admin.id } })).toEqual(privileged);
   expect((await audits(row.id)).filter(({ action }) => action === 'employee.account_provisioned')).toHaveLength(1);
+});
+
+it('revalidates the actor and administrator MFA session on direct provisioning SQL', async () => {
+  const target = await create();
+  const account = credentials();
+  const digest = await hashPassword(account.password);
+  const runtime = app!.get(PrismaService);
+  const routine = runtime.table('provision_employee_account');
+  const validSession = await owner!.authSession.findFirstOrThrow({ where: { userId: admin.id } });
+  const otherSession = await owner!.authSession.findFirstOrThrow({ where: { userId: otherAdmin.id } });
+  const now = Date.now();
+  const session = async (fields: Partial<Prisma.AuthSessionUncheckedCreateInput>) =>
+    (await owner!.authSession.create({ data: {
+      userId: admin.id, tokenDigest: randomBytes(32).toString('hex'), createdAt: new Date(now - 30_000),
+      idleExpiresAt: new Date(now + 60_000), absoluteExpiresAt: new Date(now + 120_000),
+      mfaVerifiedAt: new Date(now - 25_000), ...fields,
+    } })).id;
+  const revoked = await session({ revokedAt: new Date(now) });
+  const idleExpired = await session({ idleExpiresAt: new Date(now - 1_000) });
+  const absoluteExpired = await session({
+    idleExpiresAt: new Date(now - 2_000), absoluteExpiresAt: new Date(now - 1_000),
+  });
+  const unverified = await session({ mfaVerifiedAt: null });
+  const unenrolled = await actor('admin', false);
+  const enrollmentMissing = await session({ userId: unenrolled.id });
+  const disabled = await actor('admin');
+  await owner!.user.update({ where: { id: disabled.id }, data: { active: false } });
+  const disabledSession = await session({ userId: disabled.id });
+  const employee = await actor('employee');
+  const employeeSession = await session({ userId: employee.id });
+
+  await expect(runtime.assertRestrictedRuntime()).resolves.toBeUndefined();
+  await expect(runtime.$queryRaw`SELECT ${routine}(
+    ${BigInt(target.id)}, ${target.version}::integer, 'synthetic-retired', 'fixture'
+  )`).rejects.toThrow(/permission denied/i);
+  for (const [actorId, sessionId] of [
+    [admin.id, 0n], [admin.id, otherSession.id], [admin.id, revoked], [admin.id, idleExpired],
+    [admin.id, absoluteExpired], [admin.id, unverified], [unenrolled.id, enrollmentMissing],
+    [disabled.id, disabledSession], [employee.id, employeeSession],
+  ]) {
+    expect(await runtime.$queryRaw`SELECT ${routine}(
+      ${actorId}, ${sessionId}, ${BigInt(target.id)}, ${target.version}::integer, ${account.username}, ${digest}
+    ) AS status`).toEqual([{ status: 'unauthorized' }]);
+  }
+  expect(await owner!.user.count({ where: { username: account.username } })).toBe(0);
+  expect(await runtime.$queryRaw`SELECT ${routine}(
+    ${admin.id}, ${validSession.id}, ${BigInt(target.id)}, ${target.version}::integer, ${account.username}, ${digest}
+  ) AS status`).toEqual([{ status: 'provisioned' }]);
+  expect((await audits(target.id)).filter(({ action }) => action === 'employee.account_provisioned'))
+    .toMatchObject([{ actorUserId: admin.id, metadata: {} }]);
 });
 
 it('deactivates a linked account, preserves attendance, and keeps revoked sessions revoked after reactivation', async () => {

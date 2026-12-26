@@ -29,7 +29,8 @@ export async function createTestDatabase() {
   const databaseUrl = resolveDatabaseUrl();
   if (!databaseUrl) throw new Error('Start the Compose development database before running integration tests.');
   const url = new URL(databaseUrl);
-  if (url.hostname !== '127.0.0.1' || url.port !== '55432' || url.pathname !== '/sipdes' || url.username !== 'sipdes') {
+  const expectedPort = process.env.SIPDES_TEST_DISPOSABLE_PORT === '55433' ? '55433' : '55432';
+  if (url.hostname !== '127.0.0.1' || url.port !== expectedPort || url.pathname !== '/sipdes' || url.username !== 'sipdes') {
     throw new Error('Integration fixtures require the loopback SIPDES Compose database.');
   }
   const schema = `sipdes_test_${randomUUID().replaceAll('-', '')}`;

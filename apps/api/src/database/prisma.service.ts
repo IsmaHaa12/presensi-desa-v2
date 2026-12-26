@@ -28,6 +28,25 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     await this.$queryRaw`SELECT 1`;
   }
 
+  async assertRestrictedRuntime(): Promise<void> {
+    const [result] = await this.$queryRaw<{ allowed: boolean }[]>`
+      SELECT session_user = current_user AND r.rolcanlogin
+        AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
+        AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member = r.oid)
+        AND NOT pg_catalog.has_database_privilege(current_database(), 'CREATE')
+        AND NOT pg_catalog.has_schema_privilege(${this.schema}, 'CREATE')
+        AND NOT EXISTS (
+          SELECT 1 FROM pg_catalog.pg_shdepend d
+          WHERE d.refclassid = 'pg_catalog.pg_authid'::regclass AND d.refobjid = r.oid
+            AND d.deptype = 'o' AND (d.dbid = 0 OR d.dbid = (
+              SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database()
+            ))
+        ) AS allowed
+      FROM pg_catalog.pg_roles r WHERE r.rolname = session_user
+    `;
+    if (!result?.allowed) throw new Error('The API requires a restricted database login.');
+  }
+
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }

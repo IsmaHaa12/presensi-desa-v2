@@ -15,6 +15,7 @@
 *.sql
 !/apps/api/prisma/migrations/*/migration.sql
 !/apps/api/prisma/runtime-grants.sql
+!/apps/api/prisma/deployment-grants.sql
 *.sqlite
 *.sqlite3
 *.dump

@@ -13,7 +13,6 @@ const employeeSelection = {
   id: true, employeeCode: true, name: true, position: true, active: true, version: true, userId: true, updatedAt: true,
 } satisfies Prisma.EmployeeSelect;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof employeeSelection }>;
-type EmployeeAction = 'employee.updated' | 'employee.account_provisioned';
 
 function toEmployee(row: EmployeeRow): Employee {
   return {
@@ -57,7 +56,11 @@ export class EmployeeService {
     return this.write(actor, id, async (tx) => {
       this.requireVersion(await this.requireEmployee(tx, id), version);
       const row = await tx.employee.update({ where: { id, version }, data: changes, select: employeeSelection });
-      await this.audit(tx, actor, id, 'employee.updated', { fields: Object.keys(changes) });
+      await tx.auditEvent.create({
+        data: { actorUserId: actor.userId, action: 'employee.updated', targetType: 'employee',
+          targetId: id.toString(), metadata: { fields: Object.keys(changes) } },
+        select: { id: true },
+      });
       return toEmployee(row);
     });
   }
@@ -69,16 +72,23 @@ export class EmployeeService {
   async provision(actor: AuthenticatedSession, id: bigint, input: EmployeeProvision) {
     this.requireProvisionable(await this.requireEmployee(this.db, id), input.version);
     const digest = await this.passwords.hash(input.password);
-    return this.write(actor, id, async (tx) => {
-      this.requireProvisionable(await this.requireEmployee(tx, id), input.version);
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '1200ms'`;
       const [result] = await tx.$queryRaw<{ status: string }[]>`
         SELECT ${this.db.table('provision_employee_account')}(
-          ${id}, ${input.version}::integer, ${input.username}, ${digest}
+          ${actor.userId}, ${actor.sessionId}, ${id}, ${input.version}::integer, ${input.username}, ${digest}
         ) AS status
-      `;
+      `.catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === '55P03') {
+          throw new ConflictException(employeeErrors.changed);
+        }
+        throw error;
+      });
+      if (result?.status === 'unauthorized') throw new UnauthorizedException('Authentication required.');
+      if (result?.status === 'missing') throw new NotFoundException(employeeErrors.notFound);
+      if (result?.status === 'changed') throw new ConflictException(employeeErrors.changed);
       if (result?.status === 'duplicate_username') throw new ConflictException(employeeErrors.duplicateUsername);
       if (result?.status !== 'provisioned') throw new ConflictException(employeeErrors.account);
-      await this.audit(tx, actor, id, 'employee.account_provisioned');
       return toEmployee(await this.requireEmployee(tx, id));
     });
   }
@@ -136,11 +146,4 @@ export class EmployeeService {
     }
   }
 
-  private audit(tx: Prisma.TransactionClient, actor: AuthenticatedSession, id: bigint, action: EmployeeAction,
-    metadata?: { fields: string[] }) {
-    return tx.auditEvent.create({
-      data: { actorUserId: actor.userId, action, targetType: 'employee', targetId: id.toString(), metadata },
-      select: { id: true },
-    });
-  }
 }

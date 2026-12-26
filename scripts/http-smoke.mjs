@@ -15,7 +15,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const api = 'http://127.0.0.1:3000';
 const preview = 'http://127.0.0.1:4173';
 const dev = 'http://127.0.0.1:5173';
-const origin = 'https://sipdes.example.test';
+const verifyRestrictedLogin = process.argv.includes('--ci-runtime-login');
+const origin = verifyRestrictedLogin ? 'https://sipdes.example.test' : 'http://127.0.0.1:5173';
 const children = [];
 const databaseUrl = resolveDatabaseUrl();
 assert(databaseUrl, 'Start PostgreSQL and configure its connection before running smoke checks');
@@ -77,7 +78,7 @@ async function verifyRuntimeLogin() {
   const runtime = new URL(databaseUrl);
   assert.equal(runtime.username, 'sipdes_runtime');
   const owner = new URL(process.env.MIGRATION_DATABASE_URL);
-  assert.equal(owner.username, 'sipdes');
+  assert.equal(owner.username, 'sipdes_migrator');
   assert.equal(runtime.host + runtime.pathname, owner.host + owner.pathname);
   const { PrismaClient } = await import('../apps/api/dist/generated/prisma/client.js');
   const { createPostgresAdapter } = await import('../apps/api/dist/database/prisma.service.js');
@@ -127,12 +128,13 @@ async function verifyRuntimeLogin() {
 
 try {
   await Promise.all([api, preview, dev].map(checkPort));
+  const webEnv = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !/^(?:.*DATABASE_URL|POSTGRES_.*|AUTH_.*)$/i.test(key)));
   const apiProcess = start('API', 'apps/api', 'dist/main.js', [], {
-    ...process.env, DATABASE_URL: databaseUrl, NODE_ENV: 'production', AUTH_ORIGIN: origin,
+    ...webEnv, DATABASE_URL: databaseUrl, NODE_ENV: verifyRestrictedLogin ? 'production' : 'test',
+    AUTH_ALLOW_INSECURE_LOCAL_HTTP: verifyRestrictedLogin ? 'false' : 'true', AUTH_ORIGIN: origin,
     AUTH_CSRF_SECRET: randomBytes(32).toString('base64url'), AUTH_MFA_KEY: randomBytes(32).toString('base64url'),
   });
-  const webEnv = Object.fromEntries(Object.entries(process.env)
-    .filter(([key]) => !/^(DATABASE_URL|MIGRATION_DATABASE_URL|POSTGRES_|AUTH_)/i.test(key)));
   const vite = 'node_modules/vite/bin/vite.js';
   const previewProcess = start('Vite preview', 'apps/web', vite, ['preview'], webEnv);
   const devProcess = start('Vite dev', 'apps/web', vite, [], webEnv);
