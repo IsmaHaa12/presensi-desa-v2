@@ -4,6 +4,7 @@ packages:
 
 overrides:
   '@prisma/config@7.10.1>effect': '3.22.1'
+  'prisma@7.10.1>mysql2': '3.25.0'
   'jspdf@4.2.1>canvg': '-'
   'jspdf@4.2.1>core-js': '-'
   'jspdf@4.2.1>dompurify': '-'

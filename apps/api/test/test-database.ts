@@ -17,6 +17,7 @@ export async function applyTestRuntimeGrants(db: PrismaClient, schema: string, r
   if (!/^sipdes_test_[a-f0-9]{32}$/.test(schema) || !/^sipdes_test_api_[a-f0-9]{32}$/.test(role)) {
     throw new Error('Runtime grant fixtures require a generated test schema and role.');
   }
+  await db.$executeRaw(Prisma.raw(`GRANT CONNECT ON DATABASE sipdes TO "${role}"`));
   const grants = readFileSync(new URL('../prisma/runtime-grants.sql', import.meta.url), 'utf8')
     .split('\n').filter((line) => !line.startsWith('--')).join('\n')
     .replaceAll(':"app_schema"', '"' + schema + '"').replaceAll(':"runtime_role"', '"' + role + '"');
@@ -25,11 +26,19 @@ export async function applyTestRuntimeGrants(db: PrismaClient, schema: string, r
   }
 }
 
+export async function dropTestRuntimeRole(db: PrismaClient, role: string) {
+  if (!/^sipdes_test_api_[a-f0-9]{32}$/.test(role)) throw new Error('Invalid test runtime role.');
+  const identifier = Prisma.raw('"' + role + '"');
+  await db.$executeRaw`REVOKE CONNECT ON DATABASE sipdes FROM ${identifier}`;
+  await db.$executeRaw`DROP ROLE ${identifier}`;
+}
+
 export async function createTestDatabase() {
   const databaseUrl = resolveDatabaseUrl();
   if (!databaseUrl) throw new Error('Start the Compose development database before running integration tests.');
   const url = new URL(databaseUrl);
-  if (url.hostname !== '127.0.0.1' || url.port !== '55432' || url.pathname !== '/sipdes' || url.username !== 'sipdes') {
+  const expectedPort = process.env.SIPDES_TEST_DISPOSABLE_PORT === '55433' ? '55433' : '55432';
+  if (url.hostname !== '127.0.0.1' || url.port !== expectedPort || url.pathname !== '/sipdes' || url.username !== 'sipdes') {
     throw new Error('Integration fixtures require the loopback SIPDES Compose database.');
   }
   const schema = `sipdes_test_${randomUUID().replaceAll('-', '')}`;

@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { roleSchema } from '@sipdes/contracts';
-import { resolveDatabaseUrl } from '../database/database-url.js';
+import { requireDatabaseConfiguration } from '../database/database-url.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { tokenDigest } from './auth-http.js';
 import { hashPassword } from './password.js';
@@ -15,9 +15,7 @@ async function bootstrap() {
       || !username || !/^synthetic-[a-z0-9][a-z0-9._-]{0,47}$/.test(username)) {
     throw new Error('Use --confirm-local-synthetic <admin|supervisor|employee|mfa-grant> <synthetic-username> in development.');
   }
-  const databaseUrl = resolveDatabaseUrl();
-  if (!databaseUrl) throw new Error('A local Compose database is required.');
-  const target = new URL(databaseUrl);
+  const { url: target } = requireDatabaseConfiguration();
   const schema = target.searchParams.get('schema') ?? 'public';
   if (!['postgresql:', 'postgres:'].includes(target.protocol) || target.hostname !== '127.0.0.1'
       || target.port !== '55432' || target.pathname !== '/sipdes' || target.username !== 'sipdes'
@@ -46,12 +44,14 @@ async function bootstrap() {
   if (!enrollmentGrant && (entered.length < 16 || entered.length > 256)) {
     throw new Error('Password must contain 16–256 characters.');
   }
-  const db = new PrismaService();
+  let db: PrismaService | undefined;
   try {
+    db = new PrismaService();
     if (enrollmentGrant) {
+      const users = db.table('users');
       await db.$transaction(async (tx) => {
         const [user] = await tx.$queryRaw<{ id: bigint }[]>`
-          SELECT id FROM ${db.table('users')} WHERE username = ${username}
+          SELECT id FROM ${users} WHERE username = ${username}
           AND active AND role::text = 'admin' FOR NO KEY UPDATE
         `;
         if (!user) throw new Error('Active synthetic administrator required.');
@@ -72,7 +72,9 @@ async function bootstrap() {
       ? 'Enrollment grant could not be issued. Check that the synthetic administrator is active and unenrolled.'
       : 'Synthetic account could not be created. Check database connectivity and username uniqueness.');
   } finally {
-    await db.$disconnect();
+    await db?.$disconnect().catch(() => {
+      throw new Error('Could not close the synthetic bootstrap database connection.');
+    });
   }
   console.log(enrollmentGrant ? 'Synthetic MFA enrollment grant issued.' : 'Synthetic account created.');
 }

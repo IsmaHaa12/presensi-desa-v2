@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AuthModule } from './auth/auth.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
+import { requireDatabaseConfiguration } from './database/database-url.js';
 import { EmployeeModule } from './employees/employee.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LeaveModule } from './leave/leave.module.js';
@@ -15,6 +16,7 @@ import { SafeHttpErrors, securityHeaders } from './security.js';
 class AppModule {}
 
 export async function createApp(logger: false | LogLevel[] = ['log', 'warn']) {
+  requireDatabaseConfiguration();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     abortOnError: false, bodyParser: false, logger,
   });

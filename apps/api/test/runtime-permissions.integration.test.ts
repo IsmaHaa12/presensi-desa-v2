@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { createPostgresAdapter } from '../src/database/prisma.service.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
-import { applyTestRuntimeGrants, createTestDatabase } from './test-database.js';
+import { applyTestRuntimeGrants, createTestDatabase, dropTestRuntimeRole } from './test-database.js';
 
 it('allows authentication locks and append-only audit while denying user and schema administration', async () => {
   const database = await createTestDatabase();
@@ -68,7 +68,7 @@ it('allows authentication locks and append-only audit while denying user and sch
   } finally {
     try {
       await database.dispose();
-      if (created) await db.$executeRaw`DROP ROLE ${name}`;
+      if (created) await dropTestRuntimeRole(db, role);
     } finally {
       await db.$disconnect();
     }

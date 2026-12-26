@@ -89,6 +89,10 @@ jobs:
           retention-days: 14
       - name: Verify separate database login and privilege boundaries
         run: bash scripts/ci-database.sh grants
+      - name: Verify startup diagnostics and privileged login rejection
+        run: node --test apps/api/test/database-startup.test.mjs
+      - name: Verify smoke failure diagnostics
+        run: node --test scripts/http-smoke-diagnostics.test.mjs
       - name: HTTP smoke checks and authentication against the runtime role
         run: DATABASE_URL="${CI_RUNTIME_DATABASE_URL:?}" pnpm test:smoke --ci-runtime-login
       - name: Verify custom backup and restore
