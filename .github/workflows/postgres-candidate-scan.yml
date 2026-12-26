@@ -1,0 +1,131 @@
+name: PostgreSQL 17 Trixie candidate assessment
+
+on:
+  push:
+    branches: [phase-7d/security-performance]
+    paths: [.github/workflows/postgres-candidate-scan.yml]
+
+permissions: {}
+
+concurrency:
+  group: postgres-candidate-assessment
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TRIVY_CACHE_DIR: ${{ runner.temp }}/postgres-trivy-cache
+      EVIDENCE_DIR: ${{ runner.temp }}/postgres-candidate-evidence
+    steps:
+      - name: Verify registry metadata and compare exact images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE_DIR"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o trivy.tar.gz \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c
+          tar -xzf trivy.tar.gz trivy
+
+          registry=https://registry-1.docker.io/v2/library/postgres
+          token=$(curl -fsS --retry 3 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/postgres:pull' | jq -er '.token')
+          echo "::add-mask::$token"
+          registry_get() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
+              "$registry/$1"
+          }
+          verify_digest() {
+            printf '%s  %s\n' "${1#sha256:}" "$2" | sha256sum -c
+          }
+          verify_image() {
+            local name=$1 index=$2 manifest=$3 platform_config
+            registry_get "manifests/$index" > "$name-index.json"
+            verify_digest "$index" "$name-index.json"
+            jq -e --arg digest "$manifest" '
+              any(.manifests[]; .digest == $digest and .platform.os == "linux" and .platform.architecture == "amd64")
+            ' "$name-index.json"
+            registry_get "manifests/$manifest" > "$name-manifest.json"
+            verify_digest "$manifest" "$name-manifest.json"
+            platform_config=$(jq -er '.config.digest' "$name-manifest.json")
+            registry_get "blobs/$platform_config" > "$name-config.json"
+            verify_digest "$platform_config" "$name-config.json"
+            jq -e --arg index "$index" --arg manifest "$manifest" --arg config "$platform_config" '
+              select(.os == "linux" and .architecture == "amd64" and any(.config.Env[]; . == "PG_VERSION=17.12" or startswith("PG_VERSION=17.12-"))) |
+              {index: $index, manifest: $manifest, config: $config, os, architecture,
+               imageEnv: [.config.Env[] | select(test("^(PG_VERSION|PG_MAJOR|PGDATA|GOSU_VERSION)="))],
+               entrypoint: .config.Entrypoint, user: .config.User}
+            ' "$name-config.json" > "$EVIDENCE_DIR/$name-identity.json"
+          }
+          alpine=sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006
+          trixie=sha256:6114b760ee2297b648beb51c25a7beb32c5096e4a7c20d9f74191a58f6206934
+          verify_image alpine sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 "$alpine"
+          verify_image trixie sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57 "$trixie"
+
+          sbom_manifest=$(jq -er --arg digest "$trixie" '
+            .manifests[] | select(.annotations["vnd.docker.reference.digest"] == $digest and
+              .annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest
+          ' trixie-index.json)
+          registry_get "manifests/$sbom_manifest" > trixie-attestation.json
+          verify_digest "$sbom_manifest" trixie-attestation.json
+          sbom=sha256:53f7c869682927160d48d2c4efe3f48471472018da049f30813a160e0c62db1d
+          jq -e --arg digest "$sbom" 'any(.layers[]; .digest == $digest)' trixie-attestation.json
+          registry_get "blobs/$sbom" > "$EVIDENCE_DIR/trixie-sbom.intoto.json"
+          verify_digest "$sbom" "$EVIDENCE_DIR/trixie-sbom.intoto.json"
+          jq -e --arg digest "${trixie#sha256:}" '
+            any(.subject[]; .digest.sha256 == $digest) and (.predicate.packages | length > 0)
+          ' "$EVIDENCE_DIR/trixie-sbom.intoto.json"
+          unset token
+
+          ./trivy image --download-db-only
+          ./trivy version --format json > "$EVIDENCE_DIR/trivy-version.json"
+          db_updated=$(jq -er 'select(.Version == "0.77.0") | .VulnerabilityDB.UpdatedAt' "$EVIDENCE_DIR/trivy-version.json")
+          age=$(( $(date -u +%s) - $(date -u -d "$db_updated" +%s) ))
+          if (( age < 0 || age > 259200 )); then
+            echo 'Advisory database timestamp is outside the 72-hour freshness window.' >&2
+            exit 1
+          fi
+          scan() {
+            local name=$1 digest=$2 family=$3
+            ./trivy image --skip-db-update --image-src remote --platform linux/amd64 --scanners vuln \
+              --list-all-pkgs --ignorefile /dev/null --format json --timeout 5m \
+              --output "$EVIDENCE_DIR/$name-trivy.json" "docker.io/library/postgres@$digest"
+            jq -e --arg digest "$digest" --arg family "$family" '
+              (.ArtifactName | endswith($digest)) and .Metadata.OS.Family == $family and
+              any(.Results[]; .Class == "os-pkgs" and (.Packages | length) > 0)
+            ' "$EVIDENCE_DIR/$name-trivy.json"
+          }
+          scan alpine "$alpine" alpine
+          scan trixie "$trixie" debian
+          ./trivy version --format json | jq -e --slurpfile before "$EVIDENCE_DIR/trivy-version.json" '
+            .Version == $before[0].Version and .VulnerabilityDB == $before[0].VulnerabilityDB
+          '
+          for name in alpine trixie; do
+            jq '{
+              artifact: .ArtifactName,
+              counts: ([.Results[].Vulnerabilities[]?] | group_by(.Severity) | map({key: .[0].Severity, value: length}) | from_entries),
+              highCritical: [.Results[] | .Target as $target | .Vulnerabilities[]? |
+                select(.Severity == "HIGH" or .Severity == "CRITICAL") |
+                {target: $target, id: .VulnerabilityID, package: .PkgName, installed: .InstalledVersion, fixed: .FixedVersion, severity: .Severity, status: .Status}],
+              investigatedPackages: [.Results[] | .Target as $target | .Packages[]? |
+                select(.Name | test("^(busybox(-binsh)?|ssl_client|gosu|stdlib)$")) |
+                {target: $target, package: .Name, version: .Version}]
+            }' "$EVIDENCE_DIR/$name-trivy.json" > "$EVIDENCE_DIR/$name-summary.json"
+          done
+          jq -r '"Trivy \(.Version) · advisory database \(.VulnerabilityDB.UpdatedAt)"' \
+            "$EVIDENCE_DIR/trivy-version.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"\(.artifact): \(.counts | tojson), \(.highCritical | length) high or critical"' \
+            "$EVIDENCE_DIR/"*-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Enforce unexcepted candidate vulnerability gate
+        run: jq -e '.highCritical | length == 0' "$EVIDENCE_DIR/trixie-summary.json"
+      - name: Publish scan evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: postgres-candidate-scan
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 14
