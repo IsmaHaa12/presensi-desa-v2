@@ -40,3 +40,11 @@ Starting from `8805ee962abfdb3957ac4b30991558f5f2a2822d`, the Docker guard check
 Both Docker and Web Crypto helpers use bounded concurrent stdout/stderr reads, a deadline and child reaping. Tests run real helpers for stdout overflow, stderr overflow and timeout. Fixed fixture acquisition checks a single regular file through pinned ancestors, a 387-byte read ceiling and the approved SHA-256. Directory replacement during acquisition must result in zero charged writes. Two independently sealed generations test manifest and receipt substitution and intentional older-set verification.
 
 The final Windows suite passed 55 checks and charged 4,755 write bytes. The cleanup inventory across development attempts contained 57 files and 13,861 logical bytes. Exact-head Linux, PostgreSQL and cleanup outcomes are recorded in Draft PR #12. These safeguards assume a trusted checkout, toolchain, OS principal and Docker daemon. The physical host, independent custody and recovery objectives remain unverified.
+
+### Endpoint identity and helper failures
+
+The second remediation starts from `cab4a5f49842d7ac740ee769f9467a5c93928485`. The CI probe verifies the postmaster mount namespace and reads the cluster system identifier from the inspected tmpfs. Privileged SQL clears the container environment, pins the Unix socket, port, role and database, and rechecks the cluster ID, postmaster PID and start marker, storage path and tablespaces in the same connection that performs each write. CI deliberately supplies conflicting libpq environment settings outside the cleared environment and checks that a rejected endpoint leaves no clone or seed table. This fixture assumes an isolated, trusted CI Docker daemon.
+
+The helper propagates reader failures to the caller and discards partial output even after a zero exit. No captured exception detail is published. A container-side deadline and PostgreSQL statement and lock limits bound the disposable database operations independently of the host-side Docker client. This does not establish generic Docker exec cancellation.
+
+Windows passed 57 focused checks and charged 4,755 write bytes. Cleanup removed 20 generated files totaling 5,136 logical bytes. The draft PR records exact-head CI and disposable cleanup evidence.

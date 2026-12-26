@@ -17,11 +17,15 @@ def extra(case, rejected, dirs, generation, rows, tamper, marker):
         # Replay read-only command observations through the actual guard and clone entry point.
         # A sentinel counts every write reaching the Docker command boundary.
         writes = []
-        def observe(args):
+        def observe(args, statement=None):
             field = args[-1]
-            if 'createdb' in args or '-i' in args:
+            if statement and 'CREATE' in statement:
                 writes.append(1)
                 return ''
+            if statement:
+                if fault in ('directory', 'tablespace', 'endpoint'):
+                    raise Rejected('Disposable endpoint rejected.')
+                return '1000'
             if args[0] == 'inspect':
                 field = args[args.index('--format') + 1]
                 if '.HostConfig.Tmpfs' in field:
@@ -36,23 +40,19 @@ def extra(case, rejected, dirs, generation, rows, tamper, marker):
                 return line + ('\n' + line.replace(PGDATA, PGDATA+'/base') if fault == 'nested' else '')
             if 'stat' in args:
                 return 'tmpfs 4096 ' + ('9999999' if fault == 'size' else '131072')
-            if field == 'SHOW data_directory':
-                return '/other' if fault == 'directory' else PGDATA
+            if 'head' in args:
+                return f'42\n{PGDATA}\n12345\n5432'
             if 'readlink' in args:
-                return field
+                return 'mnt:[7]' if '/ns/mnt' in field else field
             if 'find' in args:
                 return ''
-            if 'pg_tablespace_location' in field:
-                return 'pg_default\npg_global'
-            if 'count(*)' in field:
-                return '3' if fault == 'tablespace' else '2'
-            if 'pg_database_size' in field:
-                return '1000'
+            if 'pg_controldata' in args:
+                return 'Database system identifier: 12345'
             raise AssertionError()
-        rejected(lambda: guarded_clone(observe, 'synthetic', 'r3b_fixture'))
+        rejected(lambda: guarded_clone(observe, 'synthetic', 'r3b_' + 'a'*24))
         if writes:
             raise AssertionError()
-    for fault in ('volume', 'nested', 'unexpected mount', 'size', 'directory', 'tablespace'):
+    for fault in ('volume', 'nested', 'unexpected mount', 'size', 'directory', 'tablespace', 'endpoint'):
         case('pre-write database rejection ' + fault, lambda f=fault: database(f))
 
     def bounded_child(mode):
@@ -76,6 +76,44 @@ def extra(case, rejected, dirs, generation, rows, tamper, marker):
             raise AssertionError()
     for mode in ('stdout', 'stderr', 'timeout'):
         case('bounded and reaped child ' + mode, lambda m=mode: bounded_child(m))
+
+    def reader_failure():
+        # Real zero-exit process plus deterministic pipe failure after a partial read.
+        import contextlib
+        import io
+        original = subprocess.Popen
+        processes = []
+        class BrokenReader:
+            def __init__(self, pipe):
+                self.pipe = pipe
+                self.first = True
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                self.pipe.close()
+            def read(self, _):
+                if self.first:
+                    self.first = False
+                    return self.pipe.read(1)
+                raise OSError(marker)
+        def launch(*args, **kwargs):
+            process = original(*args, **kwargs)
+            process.wait(timeout=5)
+            process.stdout = BrokenReader(process.stdout)
+            processes.append(process)
+            return process
+        error_output = io.StringIO()
+        with patch.object(bounded.subprocess, 'Popen', launch), contextlib.redirect_stderr(error_output):
+            try:
+                bounded.capture([sys.executable, '-c', "print('partial')"])
+            except Rejected as exc:
+                if str(exc) != 'Bounded helper operation rejected.':
+                    raise AssertionError()
+            else:
+                raise AssertionError()
+        if error_output.getvalue() or len(processes) != 1 or processes[0].returncode != 0:
+            raise AssertionError()
+    case('reader exception rejects partial output from zero-exit child', reader_failure)
 
     parent = dirs['records-authority']
     def race():

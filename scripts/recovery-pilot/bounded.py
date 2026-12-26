@@ -14,15 +14,19 @@ def capture(argv, *, data=b'', env=None, limit=65536, timeout=10):
     result = bytearray()
     failed = threading.Event()
 
+    def worker(operation, *args):
+        try:
+            operation(*args)
+        except BaseException:
+            failed.set()
+
     def drain(pipe, retain):
         total = 0
         with pipe:
             while chunk := pipe.read(8192):
                 total += len(chunk)
                 if total > limit:
-                    failed.set()
-                    proc.kill()
-                    return
+                    raise Rejected('Helper output exceeds limit.')
                 if retain:
                     result.extend(chunk)
 
@@ -35,20 +39,26 @@ def capture(argv, *, data=b'', env=None, limit=65536, timeout=10):
         except (BrokenPipeError, OSError):
             failed.set()
 
-    threads = [threading.Thread(target=drain, args=(proc.stdout, True), daemon=True),
-               threading.Thread(target=drain, args=(proc.stderr, False), daemon=True),
-               threading.Thread(target=feed, daemon=True)]
+    threads = [threading.Thread(target=worker, args=(drain, proc.stdout, True), daemon=True),
+               threading.Thread(target=worker, args=(drain, proc.stderr, False), daemon=True),
+               threading.Thread(target=worker, args=(feed,), daemon=True)]
     deadline = time.monotonic() + timeout
     try:
         for thread in threads:
             thread.start()
-        proc.wait(timeout)
-    except subprocess.TimeoutExpired:
-        failed.set()
+        while proc.poll() is None and not failed.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                failed.set()
+                break
+            failed.wait(min(remaining, 0.02))
     finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
+        try:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=1)
+        except (OSError, subprocess.TimeoutExpired):
+            failed.set()
         for thread in threads:
             thread.join(max(0, deadline - time.monotonic()) + 0.1)
             if thread.is_alive():

@@ -5,9 +5,42 @@ import re
 import secrets
 from bounded import capture
 
-from pilot import require, validate
+from pilot import Rejected, require, validate
 
 PGDATA = '/var/lib/postgresql/data'
+SOCKET = '/var/run/postgresql'
+PORT = '5432'
+
+
+def socket_sql(command, container, role, database, statement):
+    # Deliberate disposable poison values on every CI call prove env -i clears
+    # both network redirection and port overrides inside the container.
+    return command(['exec', '-i', '-e', 'PGHOSTADDR=127.0.0.1', '-e', 'PGPORT=1', container,
+                    'env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'LC_ALL=C',
+                    'timeout', '-s', 'KILL', '15', 'psql', '-XqAt', '-w',
+                    '-v', 'ON_ERROR_STOP=1', '-h', SOCKET, '-p', PORT, '-U', role, '-d', database], statement)
+
+
+def endpoint_guard(identity, pid, start, database):
+    require(all(re.fullmatch(r'[0-9]+', part) for part in (identity, pid, start))
+            and re.fullmatch(r'sipdes|r3b_[a-f0-9]{24}', database), 'Invalid disposable identity.')
+    return f"""
+      SET statement_timeout='5s';
+      SET lock_timeout='2s';
+      SET search_path=pg_catalog;
+      DO $guard$ BEGIN
+        IF inet_server_addr() IS NOT NULL OR inet_client_addr() IS NOT NULL
+           OR session_user <> 'sipdes' OR current_user <> 'sipdes' OR current_database() <> '{database}'
+           OR current_setting('port') <> '{PORT}' OR current_setting('data_directory') <> '{PGDATA}'
+           OR (SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM '{identity}'
+           OR split_part(pg_read_file('postmaster.pid',0,256), chr(10), 1) IS DISTINCT FROM '{pid}'
+           OR split_part(pg_read_file('postmaster.pid',0,256), chr(10), 3) IS DISTINCT FROM '{start}'
+           OR (SELECT count(*) FROM pg_tablespace WHERE spcname IN ('pg_default','pg_global')
+                 AND pg_tablespace_location(oid)='') <> 2
+           OR (SELECT count(*) FROM pg_tablespace) <> 2
+        THEN RAISE EXCEPTION 'Disposable endpoint rejected'; END IF;
+      END $guard$;
+    """
 
 
 def guarded_clone(command, container, db):
@@ -31,19 +64,49 @@ def guarded_clone(command, container, db):
             and data_mounts[0][data_mounts[0].index('-') + 1] == 'tmpfs', 'Data mount is not isolated.')
     kind, block, count = inside('stat', '-f', '-c', '%T %S %b', PGDATA).split()
     require(kind == 'tmpfs' and 0 < int(block) * int(count) <= 512 * 1024**2, 'Unbounded data mount.')
-    sql = ('psql', '-XqAt', '-h', '/var/run/postgresql', '-U', 'sipdes', '-d', 'sipdes', '-c')
-    require(inside(*sql, 'SHOW data_directory') == PGDATA and inside('readlink', '-f', PGDATA) == PGDATA
+    require(inside('readlink', '-f', PGDATA) == PGDATA
             and inside('readlink', '-f', PGDATA + '/pg_wal') == PGDATA + '/pg_wal',
             'Unexpected effective PostgreSQL directory.')
     require(not inside('find', PGDATA, '-type', 'l', '-print', '-quit'), 'Data directory link rejected.')
-    tablespaces = inside(*sql, "SELECT spcname FROM pg_catalog.pg_tablespace WHERE "
-                         "spcname IN ('pg_default','pg_global') AND pg_tablespace_location(oid)='' ORDER BY 1")
-    require(tablespaces.splitlines() == ['pg_default', 'pg_global']
-            and inside(*sql, 'SELECT count(*) FROM pg_catalog.pg_tablespace') == '2', 'External tablespace rejected.')
-    size = inside(*sql, 'SELECT pg_database_size(current_database())')
+    pid, directory, start, port = inside('head', '-n', '4', PGDATA + '/postmaster.pid').splitlines()
+    require(pid.isdecimal() and directory == PGDATA and port == PORT, 'Postmaster file rejected.')
+    require(inside('readlink', '/proc/self/ns/mnt') == inside('readlink', f'/proc/{pid}/ns/mnt'),
+            'Postmaster mount namespace rejected.')
+    control = inside('env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'LC_ALL=C', 'pg_controldata', PGDATA)
+    match = re.search(r'^Database system identifier:\s*([0-9]+)$', control, re.MULTILINE)
+    require(match is not None, 'Disposable control identity unavailable.')
+    identity = (match[1], pid, start)
+    guard = endpoint_guard(*identity, 'sipdes')
+    size = socket_sql(command, container, 'sipdes', 'sipdes', guard + 'SELECT pg_database_size(current_database());')
     require(size.isdecimal() and int(size) <= 32 * 1024**2, 'Disposable clone exceeds budget.')
-    inside('createdb', '-h', '/var/run/postgresql', '-U', 'sipdes', '-T', 'sipdes', db)
-    return int(size)
+    require(re.fullmatch(r'r3b_[a-f0-9]{24}', db), 'Invalid disposable clone name.')
+    # Live negative on the verified synthetic server only. A deliberately wrong
+    # control identity must block both following statements in the same session.
+    wrong = endpoint_guard(str(int(identity[0]) + 1), pid, start, 'sipdes')
+    attempts = (
+        (wrong, f'CREATE DATABASE {db} TEMPLATE sipdes;'),
+        (wrong, 'CREATE TABLE public.r3b_rejected_seed (id integer);'),
+        (guard.replace(f"<> '{PGDATA}'", "<> '/nonexistent-r3b'"),
+         'CREATE TABLE public.r3b_rejected_seed (id integer);'),
+        (guard.replace("FROM pg_tablespace) <> 2", "FROM pg_tablespace) <> 3"),
+         'CREATE TABLE public.r3b_rejected_seed (id integer);'),
+    )
+    for rejected_guard, statement in attempts:
+        require(rejected_guard != guard, 'Negative endpoint check is invalid.')
+        try:
+            socket_sql(command, container, 'sipdes', 'sipdes', rejected_guard + statement)
+        except Rejected:
+            pass
+        else:
+            raise Rejected('Wrong endpoint accepted.')
+    require(socket_sql(command, container, 'sipdes', 'sipdes', guard +
+            f"SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname='{db}')"
+            " AND to_regclass('public.r3b_rejected_seed') IS NULL;") == 't', 'Rejected endpoint wrote data.')
+    print('Disposable endpoint rejection verified: zero clone or seed writes.')
+    # Guard and DDL share one connection. ON_ERROR_STOP prohibits sending the
+    # subsequent statement on an unverified endpoint or after disconnection.
+    socket_sql(command, container, 'sipdes', 'sipdes', guard + f'CREATE DATABASE {db} TEMPLATE sipdes;')
+    return int(size), identity
 
 
 def postgres_rows(row):
@@ -75,14 +138,14 @@ def postgres_rows(row):
             and not json.loads(inspect('{{json .HostConfig.Binds}}') or 'null'),
             'Disposable cluster identity rejected.')
     db = 'r3b_' + secrets.token_hex(12)
-    source_size = guarded_clone(command, container, db)
+    source_size, identity = guarded_clone(command, container, db)
 
     def sql(role, statement):
-        return command(['exec', '-i', container, 'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1',
-                        '-h', '/var/run/postgresql', '-U', role, '-d', db], statement)
+        return socket_sql(command, container, role, db, statement)
 
     # Only program-generated literals previously constrained to hex, numeric and the fixed JPEG key grammar.
-    sql('sipdes', f"""
+    sql('sipdes', endpoint_guard(*identity, db) + f"""
+      BEGIN;
       INSERT INTO employees(name,position) VALUES ('Synthetic Recovery','Synthetic');
       INSERT INTO attendance(employee_id,business_date,check_in_at,status,scheduled_start_at,scheduled_end_at,grace_minutes)
         SELECT id, DATE '2040-01-02',now(),'present',now(),now()+interval '8 hours',0
@@ -93,6 +156,7 @@ def postgres_rows(row):
       GRANT CONNECT ON DATABASE {db} TO sipdes_backup;
       GRANT USAGE ON SCHEMA public TO sipdes_backup;
       GRANT SELECT(object_key,mime,byte_size,sha256) ON attendance_evidence TO sipdes_backup;
+      COMMIT;
     """)
     output = sql('sipdes_backup', """
       BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
