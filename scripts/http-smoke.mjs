@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+import { check, checkBody, checkTargets, cookie, reportFailure } from './http-smoke-diagnostics.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { parseDatabaseUrl, resolveDatabaseUrl } from '../apps/api/dist/database/database-url.js';
+import { resolveDatabaseUrl } from '../apps/api/dist/database/database-url.js';
 import {
   csrfResponseSchema, healthResponseSchema, readinessResponseSchema, sessionResponseSchema,
 } from '../packages/contracts/dist/index.js';
@@ -18,10 +18,6 @@ const dev = 'http://127.0.0.1:5173';
 const verifyRestrictedLogin = process.argv.includes('--ci-runtime-login');
 const origin = verifyRestrictedLogin ? 'https://sipdes.example.test' : 'http://127.0.0.1:5173';
 const children = [];
-const databaseUrl = resolveDatabaseUrl();
-assert(databaseUrl, 'Start PostgreSQL and configure its connection before running smoke checks');
-assert.equal(parseDatabaseUrl(databaseUrl).hostname, '127.0.0.1', 'Smoke checks require loopback PostgreSQL');
-
 async function checkPort(address) {
   const server = createServer().listen(Number(new URL(address).port), '127.0.0.1');
   await once(server, 'listening');
@@ -30,7 +26,7 @@ async function checkPort(address) {
 
 function start(name, cwd, file, args, env) {
   const child = spawn(process.execPath, [file, ...args], {
-    cwd: resolve(root, cwd), env, windowsHide: true, stdio: 'inherit',
+    cwd: resolve(root, cwd), env, windowsHide: true, stdio: 'ignore',
   });
   const state = { name, child, finished: false };
   const done = new Promise((done) => {
@@ -55,31 +51,25 @@ async function waitFor(url, state) {
     }
     await delay(250);
   }
-  throw new Error(state.name + ' could not serve ' + url);
+  check(false, state.name + ' did not become ready.');
 }
 
 async function request(url, status, options) {
   const response = await fetchBounded(url, options);
-  assert.equal(response.status, status, url);
+  check(response.status === status, 'Unexpected HTTP response status.');
   return response;
 }
 
 async function apiCheck(base, path, status, schema, expected) {
   const response = await request(base + '/api/' + path, status);
-  assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  check(response.headers.get('cache-control') === 'no-store', 'Expected no-store cache policy.');
+  check(response.headers.get('x-frame-options') === 'DENY', 'Expected frame protection.');
   const json = await response.json();
-  assert.deepEqual(schema ? schema.parse(json) : json, expected);
+  checkBody(schema ? schema.parse(json) : json, expected);
   console.log('PASS', base + '/api/' + path);
 }
 
-async function verifyRuntimeLogin() {
-  assert.equal(process.env.GITHUB_ACTIONS, 'true');
-  const runtime = parseDatabaseUrl(databaseUrl);
-  assert.equal(runtime.username, 'sipdes_runtime');
-  const owner = parseDatabaseUrl(process.env.MIGRATION_DATABASE_URL, 'MIGRATION_DATABASE_URL');
-  assert.equal(owner.username, 'sipdes_migrator');
-  assert.equal(runtime.host + runtime.pathname, owner.host + owner.pathname);
+async function verifyRuntimeLogin(owner) {
   const { PrismaClient } = await import('../apps/api/dist/generated/prisma/client.js');
   const { createPostgresAdapter } = await import('../apps/api/dist/database/prisma.service.js');
   const { hashPassword } = await import('../apps/api/dist/auth/password.js');
@@ -93,12 +83,6 @@ async function verifyRuntimeLogin() {
     await db.$disconnect();
   }
   const endpoint = api + '/api/auth/';
-  function cookie(response, name) {
-    const value = response.headers.getSetCookie().find((entry) => entry.startsWith(name + '='));
-    assert(value, 'Missing ' + name + ' cookie');
-    assert.match(value, /HttpOnly; Secure; SameSite=Strict/);
-    return value.split(';', 1)[0];
-  }
   async function post(action, body, session) {
     const csrf = await request(endpoint + 'csrf', 200, { headers: session ? { cookie: session } : {} });
     const proof = csrfResponseSchema.parse(await csrf.json());
@@ -111,9 +95,9 @@ async function verifyRuntimeLogin() {
   }
   const login = await post('login', { username, password });
   const session = cookie(login, '__Host-sipdes-session');
-  assert.equal(sessionResponseSchema.parse(await login.json()).user.role, 'employee');
+  check(sessionResponseSchema.parse(await login.json()).user.role === 'employee', 'Unexpected session role.');
   const me = await request(endpoint + 'me', 200, { headers: { cookie: session } });
-  assert.equal(sessionResponseSchema.parse(await me.json()).user.username, username);
+  check(sessionResponseSchema.parse(await me.json()).user.username === username, 'Unexpected session identity.');
   const csrf = await request(endpoint + 'csrf', 200, { headers: { cookie: session } });
   const proof = csrfResponseSchema.parse(await csrf.json());
   await request(api + '/api/leave/requests', 201, { method: 'POST', headers: {
@@ -126,7 +110,9 @@ async function verifyRuntimeLogin() {
   console.log('PASS runtime login, session read, logout and revoked-session replay');
 }
 
-try {
+async function run() {
+  const databaseUrl = resolveDatabaseUrl();
+  const owner = checkTargets(databaseUrl, process.env.MIGRATION_DATABASE_URL, verifyRestrictedLogin);
   await Promise.all([api, preview, dev].map(checkPort));
   const webEnv = Object.fromEntries(Object.entries(process.env)
     .filter(([key]) => !/^(?:.*DATABASE_URL|POSTGRES_.*|AUTH_.*)$/i.test(key)));
@@ -147,27 +133,31 @@ try {
   await apiCheck(api, 'unknown', 404, undefined, { statusCode: 404, message: 'Not found.' });
   const html = await (await request(preview, 200)).text();
   const asset = html.match(/src="(\/assets\/[^"]+-[^"]+\.js)"/)?.[1];
-  assert(asset, 'Expected a hashed preview bundle');
-  assert.match(html, /id="root"/);
+  check(Boolean(asset), 'Expected a hashed preview bundle');
+  check(/id="root"/.test(html), 'Missing preview root.');
   console.log('PASS Vite preview HTML');
   const bundle = await request(preview + asset, 200);
-  assert.match(bundle.headers.get('content-type') ?? '', /javascript/);
+  check(/javascript/.test(bundle.headers.get('content-type') ?? ''), 'Unexpected preview bundle type.');
   await bundle.body?.cancel();
   console.log('PASS Vite preview JavaScript');
   await apiCheck(preview, 'health', 200, healthResponseSchema, health);
   await apiCheck(preview, 'health/ready', 200, readinessResponseSchema, ready);
-  assert.match(await (await request(dev, 200)).text(), /src="\/src\/main\.tsx"/);
+  check(/src="\/src\/main\.tsx"/.test(await (await request(dev, 200)).text()), 'Missing development entry.');
   console.log('PASS Vite dev HTML');
   const transformed = await request(dev + '/src/main.tsx', 200);
-  assert.match(transformed.headers.get('content-type') ?? '', /javascript/);
+  check(/javascript/.test(transformed.headers.get('content-type') ?? ''), 'Unexpected development entry type.');
   await transformed.body?.cancel();
   console.log('PASS Vite dev transformed entry');
   await apiCheck(dev, 'health', 200, healthResponseSchema, health);
   console.log('10 HTTP smoke checks passed.');
-  if (process.argv.includes('--ci-runtime-login')) await verifyRuntimeLogin();
-} finally {
+  if (verifyRestrictedLogin) await verifyRuntimeLogin(owner);
+}
+
+async function cleanup() {
   for (const { state } of children) {
     if (!state.finished) state.child.kill();
   }
   await Promise.all(children.map(({ done }) => done));
 }
+
+await run().catch(reportFailure).finally(cleanup).catch(reportFailure);
