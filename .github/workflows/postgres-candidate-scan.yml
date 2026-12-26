@@ -15,14 +15,13 @@ jobs:
   compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      TRIVY_CACHE_DIR: ${{ runner.temp }}/postgres-trivy-cache
-      EVIDENCE_DIR: ${{ runner.temp }}/postgres-candidate-evidence
     steps:
       - name: Verify registry metadata and compare exact images
         shell: bash
         run: |
           set -euo pipefail
+          export TRIVY_CACHE_DIR="$RUNNER_TEMP/postgres-trivy-cache"
+          EVIDENCE_DIR="$RUNNER_TEMP/postgres-candidate-evidence"
           mkdir -p "$EVIDENCE_DIR"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o trivy.tar.gz \
@@ -120,12 +119,12 @@ jobs:
           jq -r '"\(.artifact): \(.counts | tojson), \(.highCritical | length) high or critical"' \
             "$EVIDENCE_DIR/"*-summary.json >> "$GITHUB_STEP_SUMMARY"
       - name: Enforce unexcepted candidate vulnerability gate
-        run: jq -e '.highCritical | length == 0' "$EVIDENCE_DIR/trixie-summary.json"
+        run: jq -e '.highCritical | length == 0' "$RUNNER_TEMP/postgres-candidate-evidence/trixie-summary.json"
       - name: Publish scan evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: postgres-candidate-scan
-          path: ${{ env.EVIDENCE_DIR }}
+          path: ${{ runner.temp }}/postgres-candidate-evidence
           if-no-files-found: error
           retention-days: 14
