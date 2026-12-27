@@ -95,17 +95,23 @@ export class PdfExports implements OnModuleDestroy {
     this.prune(now);
     const entry = this.exports.get(tokenDigest(id));
     if (!entry || entry.owner !== session.userId || entry.session !== session.sessionId) throw new NotFoundException();
-    if (entry.deliveries >= maxDeliveries) throw new HttpException('Try again later.', 429);
-    entry.deliveries++;
-    await this.db.auditEvent.create({ data: {
-      actorUserId: session.userId, action: 'report.pdf_delivery_authorized', targetType: 'attendance_report', targetId: entry.kind,
-      metadata: { mode },
-    }, select: { id: true } });
     const current = digest && await this.auth.authenticate(digest);
     if (!current || current.role !== 'admin' || current.sessionId !== entry.session || current.userId !== entry.owner) {
       throw new UnauthorizedException('Authentication required.');
     }
     if (entry.expires <= Date.now()) throw new NotFoundException();
+    if (entry.deliveries >= maxDeliveries) throw new HttpException('Try again later.', 429);
+    // Reserve synchronously at the authorization decision, before yielding to audit I/O.
+    entry.deliveries++;
+    try {
+      await this.db.auditEvent.create({ data: {
+        actorUserId: session.userId, action: 'report.pdf_delivery_authorized', targetType: 'attendance_report', targetId: entry.kind,
+        metadata: { mode },
+      }, select: { id: true } });
+    } catch (error) {
+      entry.deliveries--;
+      throw error;
+    }
     return entry;
   }
 }
