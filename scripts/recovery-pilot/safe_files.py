@@ -142,14 +142,19 @@ class Directory:
         component(name)
         if os.name == 'nt':
             handle = win_handle(self.path / name, False)
-            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+            try:
+                fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+            except OSError:
+                kernel.CloseHandle(handle)
+                raise
         else:
             fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=self.fd)
-        with os.fdopen(fd, 'rb') as file:
+        try:
             before = os.fstat(fd)
             require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size <= limit,
                     'Invalid pilot file or size.')
-            data = file.read(limit + 1)
+            with os.fdopen(fd, 'rb', buffering=0, closefd=False) as file:
+                data = file.read(limit + 1)
             after = os.fstat(fd)
             entry = os.stat(name if self.fd is not None else self.path / name,
                             dir_fd=self.fd, follow_symlinks=False)
@@ -157,6 +162,8 @@ class Directory:
                     and before.st_mtime_ns == after.st_mtime_ns and before.st_ctime_ns == after.st_ctime_ns,
                     'Pilot file changed during capture.')
             return data
+        finally:
+            os.close(fd)
 
     def write_once(self, name, data):
         component(name)

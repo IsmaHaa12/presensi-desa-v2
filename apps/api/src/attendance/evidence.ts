@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Dir } from 'node:fs';
-import { link, lstat, mkdir, open, opendir, readFile, realpath, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, opendir, realpath, unlink } from 'node:fs/promises';
+import { privateEvidence } from './private-reader.js';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -76,6 +77,8 @@ export type StagedEvidence = {
 @Injectable()
 export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
   private root?: Promise<string>;
+  private rootIdentity?: string;
+  private readers = 0;
   private pending = 0;
   private timer?: NodeJS.Timeout;
   private directory?: Dir;
@@ -125,17 +128,19 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
   }
 
   async read(key: string, length: number, digest: string) {
-    if (!objectName.test(key) || length > maxEvidenceBytes) throw new NotFoundException(attendanceErrors.notFound);
+    if (!objectName.test(key) || !Number.isSafeInteger(length) || length < 1 || length > maxEvidenceBytes
+        || !/^[a-f0-9]{64}$/.test(digest)) throw new NotFoundException(attendanceErrors.notFound);
+    if (this.readers >= 4) throw new HttpException(attendanceErrors.busy, HttpStatus.TOO_MANY_REQUESTS);
+    this.readers++;
     try {
-      const path = join(await this.location(), key);
-      const info = await lstat(path);
-      if (!info.isFile() || info.size !== length) throw new Error('Evidence unavailable.');
-      const bytes = await readFile(path);
-      if (bytes.length === length && sha256(bytes) === digest) return bytes;
+      const root = await this.location();
+      if (!this.rootIdentity) throw new Error();
+      return await privateEvidence(root, [this.rootIdentity, key, String(length), digest], length);
     } catch {
-      // Return the same response for inaccessible and missing evidence.
+      throw new NotFoundException(attendanceErrors.notFound);
+    } finally {
+      this.readers--;
     }
-    throw new NotFoundException(attendanceErrors.notFound);
   }
 
   reconcile() {
@@ -159,8 +164,7 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
     }
     await mkdir(base, { recursive: true, mode: 0o700 });
     if (await realpath(base) !== base) throw new Error('Private data directory must not be linked.');
-    await mkdir(path, { recursive: true, mode: 0o700 });
-    if (await realpath(path) !== path) throw new Error('Attendance evidence directory must not be linked.');
+    this.rootIdentity = (await privateEvidence(path, ['init'], 128)).toString('ascii');
     return path;
   }
 

@@ -15,6 +15,7 @@ import { LeaveService } from '../dist/leave/leave.service.js';
 import { AttendanceService } from '../dist/attendance/attendance.service.js';
 import { AttendanceClock } from '../dist/attendance/attendance-clock.js';
 import { EvidenceStorage } from '../dist/attendance/evidence.js';
+import { privateEvidence } from '../dist/attendance/private-reader.js';
 const { generateSync } = createRequire(import.meta.url)('otplib');
 function check(ok) { if (!ok) throw Error(); }
 async function denied(action, status = 401, message) {
@@ -89,6 +90,7 @@ try {
         const storage = new EvidenceStorage(db);
         // Fixture-only root injection; exercise the production file reader without opening .local.
         storage.root = Promise.resolve(root);
+        storage.rootIdentity = (await privateEvidence(root, ['init'], 128)).toString('ascii');
         const clock = new AttendanceClock();
         const attendance = new AttendanceService(db, clock, storage);
         await denied(() => attendance.readEvidence(employee, 1n), 404);
