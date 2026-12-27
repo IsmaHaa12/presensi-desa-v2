@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { realpath } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { hashPassword, PasswordVerifier } from '../dist/auth/password.js';
 import { newMfaSecret, MfaVault } from '../dist/auth/mfa-crypto.js';
 import { AuthHttp, tokenDigest } from '../dist/auth/auth-http.js';
@@ -62,12 +65,29 @@ try {
         }
         const finished = await auth.completeMfa(tokenDigest(challenge.token), {method:'totp', code:generateSync({secret:input.secret})});
         check(finished.authenticated.role === 'admin');
+        await denied(() => auth.completeMfa(input.replay.pending, {method:'totp', code:generateSync({secret:input.secret})}));
+        const enrollment = await login('synthetic-enroll');
+        check(enrollment.stage === 'enrollment');
+        await denied(() => auth.startEnrollment(tokenDigest(enrollment.token), input.replay.grant));
         const report = await new ReportingService(db, new ReportingClock()).attendance(
           {from:'2025-01-02', to:'2025-01-03'}, {employeeCode:'SIM-DRILL'});
         check(report.days.length === 2 && report.days.every(day => day.checkInAt));
         const employee = (await login('synthetic-worker')).authenticated;
         check(employee.role === 'employee');
-        const history = await new AttendanceService(db, new AttendanceClock(), new EvidenceStorage(db)).history(employee,1);
+        const root = await realpath(input.serving);
+        const checkout = await realpath(fileURLToPath(new URL('../../../', import.meta.url)));
+        check(root === resolve(input.serving) && dirname(dirname(root)) === checkout &&
+          /^r3c-synthetic-[a-f0-9]{24}$/.test(basename(dirname(root))) && basename(root) === 'serving');
+        const storage = new EvidenceStorage(db);
+        // Fixture-only root injection; exercise the production file reader without opening .local.
+        storage.root = Promise.resolve(root);
+        const attendance = new AttendanceService(db, new AttendanceClock(), storage);
+        await denied(() => attendance.readEvidence(employee, 1n), 404);
+        await denied(() => attendance.readEvidence(employee, 2n), 404);
+        check((await attendance.readEvidence(employee, 3n)).length === 387);
+        await denied(() => attendance.submit(employee,'check_in',input.replay.qr,'drill-replay',
+          {rawDigest:'0'.repeat(64),publish() { throw Error(); }}),409);
+        const history = await attendance.history(employee,1);
         check(history.items.length === 3);
         const leaves = new LeaveService(db);
         const leave = await leaves.detail(employee,1n);

@@ -2,7 +2,7 @@
 import base64
 import secrets
 
-from pilot import Generation, META, Verifier, crypto, digest, enc, packed, require, unpack
+from pilot import META, Verifier, crypto, digest, enc, packed, require, unpack
 
 CHUNK = 16 * 1024
 MAX_BYTES = 512 * 1024
@@ -32,26 +32,43 @@ def archive(dirs, generation, payload, mfa):
     manifest = generation.signed(dict(generation=g, chunks=chunks, bytes=len(payload),
                                       sha256=digest(payload), factor=digest(factor)), generation.operator)
     dirs['archive'].write_once('manifest', manifest)
-    receipt = generation.signed(dict(generation=g, manifest=digest(manifest)), generation.custodian)
+    target = dirs['archive']
+    trust = generation.verifier.trust()
+    require(trust['context']['generation'] == g, 'Generation approval mismatch.')
+    signed = target.read('manifest', META)
+    require(read_payload(dirs, trust, signed, complete=False) == (payload, mfa),
+            'Staged capture failed authenticated readback.')
+    receipt = generation.signed(dict(generation=g, manifest=digest(signed)), generation.custodian)
     dirs['custodian'].write_once('bundle-receipt', receipt)
-    return packed(dict(receipt=digest(receipt)))
+    stored = dirs['custodian'].read('bundle-receipt', META)
+    verify_receipt(stored, signed, trust)
+    target.write_once('complete', packed(dict(receipt=digest(stored))))
+
+
+def verify_receipt(receipt, signed, trust):
+    require(Verifier.authenticated(receipt, trust['custodian']) ==
+            dict(generation=trust['context']['generation'], manifest=digest(signed)), 'Independent receipt mismatch.')
 
 
 def recover(dirs, verifier, approved, replacement_key=None):
     trust = verifier.trust()
-    g = trust['context']['generation']
-    require(approved == g, 'Generation superseded or unapproved.')
+    require(approved == trust['context']['generation'], 'Generation superseded or unapproved.')
     target = dirs['archive']
     receipt = dirs['custodian'].read('bundle-receipt', META)
     require(unpack(target.read('complete', META)) == dict(receipt=digest(receipt)), 'Incomplete bundle.')
     signed = target.read('manifest', META)
-    require(Verifier.authenticated(receipt, trust['custodian']) == dict(generation=g, manifest=digest(signed)),
-            'Independent receipt mismatch.')
+    verify_receipt(receipt, signed, trust)
+    return read_payload(dirs, trust, signed, complete=True, replacement_key=replacement_key)
+
+
+def read_payload(dirs, trust, signed, *, complete, replacement_key=None):
+    g = trust['context']['generation']
+    target = dirs['archive']
     manifest = Verifier.authenticated(signed, trust['operator'])
     count = (manifest['bytes'] + CHUNK - 1) // CHUNK
     require(manifest['generation'] == g and 0 < manifest['bytes'] <= MAX_BYTES
             and len(manifest['chunks']) == count and target.names(count+2) ==
-            {'manifest','complete', *(f'part-{i}' for i in range(count))}, 'Invalid bundle inventory.')
+            ({'manifest', *(f'part-{i}' for i in range(count))} | ({'complete'} if complete else set())), 'Invalid bundle inventory.')
     key = unpack(dirs['custodian'].read('escrow.json', META))
     require(key['version'] == trust['context']['archive_key_version'], 'Wrong escrow version.')
     payload = bytearray()

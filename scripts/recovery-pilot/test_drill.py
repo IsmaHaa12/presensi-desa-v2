@@ -1,6 +1,7 @@
 """On-disk negative cases; only the parameterless drill creates disposable databases."""
 import secrets
 import unittest
+from unittest.mock import patch
 from contextlib import ExitStack
 
 from drill import disk
@@ -18,8 +19,24 @@ class BundleChecks(unittest.TestCase):
         cls.factor = secrets.token_urlsafe(32)
         cls.new, cls.old = Generation(cls.current), Generation(cls.older)
         for dirs, gen in ((cls.current, cls.new), (cls.older, cls.old)):
-            marker = archive(dirs, gen, cls.payload, cls.factor)
-            dirs['archive'].write_once('complete', marker)
+            archive(dirs, gen, cls.payload, cls.factor)
+
+    def test_interrupted_publication(self):
+        for store, at in [('archive','part-0'), ('custodian','bundle-receipt')]:
+            with self.subTest(at=at), disk() as dirs:
+                gen = Generation(dirs)
+                read = dirs[store].read
+                def interrupted(name, limit):
+                    if name == at:
+                        raise OSError('Injected read failure.')
+                    return read(name, limit)
+                with patch.object(dirs[store], 'read', interrupted), self.assertRaises(OSError):
+                    archive(dirs, gen, self.payload, self.factor)
+                self.assertNotIn('complete', dirs['archive'].names(64))
+                if at == 'part-0':
+                    self.assertNotIn('bundle-receipt', dirs['custodian'].names(64))
+                with self.assertRaises((Rejected, OSError)):
+                    recover(dirs, gen.verifier, gen.generation)
 
     def test_authenticated_round_trip(self):
         recovered = recover(self.current, self.new.verifier, self.new.generation)
