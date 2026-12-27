@@ -50,7 +50,7 @@ def endpoint_guard(identity, pid, start, mount, database):
     """
 
 
-def guarded_clone(command, container, db):
+def storage_identity(command, container, scratch_mounts=()):
     def inspect(field):
         return json.loads(command(['inspect', '--type=container', '--format', '{{json ' + field + '}}', container]))
 
@@ -58,14 +58,16 @@ def guarded_clone(command, container, db):
         return command(['exec', container, *args])
 
     mounts = inspect('.Mounts')
-    require(all(m.get('Type') == 'tmpfs' and m.get('Destination') == PGDATA for m in mounts)
-            and len(mounts) <= 1 and not inspect('.HostConfig').get('Mounts')
-            and set(inspect('.HostConfig.Tmpfs')) == {PGDATA}, 'Unexpected disposable storage.')
+    allowed = {PGDATA, *scratch_mounts}
+    require(all(m.get('Type') == 'tmpfs' and m.get('Destination') in allowed for m in mounts)
+            and len(mounts) <= len(allowed) and not inspect('.HostConfig').get('Mounts')
+            and set(inspect('.HostConfig.Tmpfs')) == {PGDATA, *scratch_mounts}, 'Unexpected disposable storage.')
     raw_lines = inside('cat', '/proc/self/mountinfo').splitlines()
     lines = [line.split() for line in raw_lines]
+    scratch_paths = {inside('readlink', '-f', path) for path in scratch_mounts}
     for line in lines:
         path = line[4]
-        require(path in ('/', PGDATA, '/etc/hosts', '/etc/hostname', '/etc/resolv.conf')
+        require(path in ('/', PGDATA, '/etc/hosts', '/etc/hostname', '/etc/resolv.conf', *scratch_paths)
                 or path.split('/')[1] in ('proc', 'dev', 'sys'), 'Unexpected runtime mount.')
     data_mounts = [line for line in lines if line[4] == PGDATA or line[4].startswith(PGDATA + '/')]
     require(len(data_mounts) == 1 and data_mounts[0][4] == PGDATA and data_mounts[0][3] == '/'
@@ -82,7 +84,12 @@ def guarded_clone(command, container, db):
     control = inside('env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'LC_ALL=C', 'pg_controldata', PGDATA)
     match = re.search(r'^Database system identifier:\s*([0-9]+)$', control, re.MULTILINE)
     require(match is not None, 'Disposable control identity unavailable.')
-    identity = (match[1], pid, start, sha256(mount.encode()).hexdigest())
+    return match[1], pid, start, sha256(mount.encode()).hexdigest()
+
+
+def guarded_clone(command, container, db):
+    identity = storage_identity(command, container)
+    _, pid, start, _ = identity
     guard = endpoint_guard(*identity, 'sipdes')
     size = socket_sql(command, container, 'sipdes', 'sipdes', guard + 'SELECT pg_database_size(current_database());')
     require(size.isdecimal() and int(size) <= 32 * 1024**2, 'Disposable clone exceeds budget.')
