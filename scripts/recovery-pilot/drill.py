@@ -226,7 +226,7 @@ def seed(src, directory, auth, sessions, replay):
           VALUES({i},'check_in','{row['object_key']}','image/jpeg',{row['byte_size']},'{row['sha256']}');""")
 
 DIRECTORIES = ('source','destination','operator','custodian','deputy','records-authority',
-               'archive','tampered','serving','held','source-held')
+               'archive','tampered','serving','held','source-held','torn-serving','torn-held')
 
 
 def unlink(directory, name):
@@ -318,7 +318,8 @@ def exercise(dirs, image, net, label):
         key = secrets.token_urlsafe(32)
         auth = json.loads(app(dict(mode='seed',key=key)))
         sessions = {state:secrets.token_hex(32) for state in ('active','expired','revoked')}
-        replay = {k:secrets.token_hex(32) for k in ('qr','grant','pending')}
+        replay = dict(qr='SIPDES1.'+secrets.token_urlsafe(32), grant=secrets.token_urlsafe(32),
+                      pending=secrets.token_hex(32))
         seed(src,dirs['source'],auth,sessions,replay)
         print('Eight source migrations and synthetic fixtures established.', flush=True)
         # No service/cleanup processes are started. Deny new application and migration connections.
@@ -439,7 +440,9 @@ def exercise(dirs, image, net, label):
                     'Restored logical schema, ACLs, data or inventory differs.')
             reject(lambda: target_guard(src,dst,authorized_target))
             deleted, held = decision['deleted'], decision['held']
-            def replay_decision(decision_digest, stop=None):
+            def replay_decision(decision_digest, stop=None, publication=None):
+                if publication is None:
+                    publication = dirs
                 # The exclusive disposable target accepts one recovery decision set.
                 dst.sql(f"""BEGIN;
                   LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE;
@@ -468,7 +471,7 @@ def exercise(dirs, image, net, label):
                 for name,data in files.items():
                     if name == deleted:
                         continue
-                    target = dirs['held' if name==held else 'serving']
+                    target = publication['held' if name==held else 'serving']
                     try:
                         target.write_once(name,data)
                     except FileExistsError:
@@ -488,6 +491,18 @@ def exercise(dirs, image, net, label):
                 require(role_matrix(dst)==capture_data['frozenRoles'],'Interrupted target escaped quarantine.')
                 if stop=='sql':
                     committed = snapshot(dst)
+                    # Model a torn write in a second private publication stage.
+                    torn = {name:dirs['torn-'+name] for name in ('serving','held')}
+                    prefix = files[held][:len(files[held])//2]
+                    torn['held'].write_once(held,prefix)
+                    try:
+                        replay_decision(approved[2],publication=torn)
+                    except Rejected as error:
+                        require(str(error)=='Published object conflicts with decision.','Unexpected torn-file rejection.')
+                    else:
+                        raise Rejected('Torn publication accepted.')
+                    require(torn['held'].read(held,len(files[held]))==prefix and
+                            role_matrix(dst)==capture_data['frozenRoles'],'Torn stage changed or escaped quarantine.')
                 require(snapshot(dst)==committed,'Replay changed committed state.')
             reject(lambda: replay_decision(secrets.token_hex(32)))
             replay_decision(approved[2])

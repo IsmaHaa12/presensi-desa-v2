@@ -1,8 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attendanceErrors, attendanceKeySchema, mfaEnrollmentRequestSchema, qrTokenSchema } from '@sipdes/contracts';
 import { hashPassword, PasswordVerifier } from '../dist/auth/password.js';
 import { newMfaSecret, MfaVault } from '../dist/auth/mfa-crypto.js';
 import { AuthHttp, tokenDigest } from '../dist/auth/auth-http.js';
@@ -16,8 +17,11 @@ import { AttendanceClock } from '../dist/attendance/attendance-clock.js';
 import { EvidenceStorage } from '../dist/attendance/evidence.js';
 const { generateSync } = createRequire(import.meta.url)('otplib');
 function check(ok) { if (!ok) throw Error(); }
-async function denied(action, status = 401) {
-  try { await action(); } catch (error) { check(error.getStatus?.() === status); return; }
+async function denied(action, status = 401, message) {
+  try { await action(); } catch (error) {
+    check(error.getStatus?.() === status && (message === undefined || error.message === message));
+    return;
+  }
   throw Error();
 }
 try {
@@ -63,12 +67,16 @@ try {
         for (const digest of Object.values(input.sessions)) {
           check(await auth.authenticate(digest) === undefined);
         }
-        const finished = await auth.completeMfa(tokenDigest(challenge.token), {method:'totp', code:generateSync({secret:input.secret})});
+        const stale = await db.authMfaChallenge.findUnique({ where: { tokenDigest: input.replay.pending } });
+        check(stale?.userId === 1n && stale.consumedAt !== null && stale.expiresAt > new Date() && stale.attempts === 0);
+        const proof = {method:'totp', code:generateSync({secret:input.secret})};
+        await denied(() => auth.completeMfa(input.replay.pending, proof));
+        const finished = await auth.completeMfa(tokenDigest(challenge.token), proof);
         check(finished.authenticated.role === 'admin');
-        await denied(() => auth.completeMfa(input.replay.pending, {method:'totp', code:generateSync({secret:input.secret})}));
         const enrollment = await login('synthetic-enroll');
         check(enrollment.stage === 'enrollment');
-        await denied(() => auth.startEnrollment(tokenDigest(enrollment.token), input.replay.grant));
+        const {grant} = mfaEnrollmentRequestSchema.parse({grant:input.replay.grant});
+        await denied(() => auth.startEnrollment(tokenDigest(enrollment.token), grant));
         const report = await new ReportingService(db, new ReportingClock()).attendance(
           {from:'2025-01-02', to:'2025-01-03'}, {employeeCode:'SIM-DRILL'});
         check(report.days.length === 2 && report.days.every(day => day.checkInAt));
@@ -81,12 +89,18 @@ try {
         const storage = new EvidenceStorage(db);
         // Fixture-only root injection; exercise the production file reader without opening .local.
         storage.root = Promise.resolve(root);
-        const attendance = new AttendanceService(db, new AttendanceClock(), storage);
+        const clock = new AttendanceClock();
+        const attendance = new AttendanceService(db, clock, storage);
         await denied(() => attendance.readEvidence(employee, 1n), 404);
         await denied(() => attendance.readEvidence(employee, 2n), 404);
         check((await attendance.readEvidence(employee, 3n)).length === 387);
-        await denied(() => attendance.submit(employee,'check_in',input.replay.qr,'drill-replay',
-          {rawDigest:'0'.repeat(64),publish() { throw Error(); }}),409);
+        const token = qrTokenSchema.parse(input.replay.qr);
+        const key = attendanceKeySchema.parse(randomUUID());
+        const qr = await db.qrChallenge.findUnique({ where: { tokenDigest: tokenDigest(token) } });
+        check(qr?.purpose === 'check_in' && qr.revokedAt !== null && qr.issuedAt <= await clock.now(db));
+        await denied(() => attendance.submit(employee,'check_in',token,key,
+          {rawDigest:'0'.repeat(64),publish() { throw Error(); }}),409,attendanceErrors.challenge);
+        check(qr.expiresAt > await clock.now(db));
         const history = await attendance.history(employee,1);
         check(history.items.length === 3);
         const leaves = new LeaveService(db);
