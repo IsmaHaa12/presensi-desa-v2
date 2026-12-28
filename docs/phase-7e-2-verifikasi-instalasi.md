@@ -1,0 +1,21 @@
+# Phase 7E.2 — Verifikasi instalasi baru
+
+**GO untuk Phase 7E.3 — Handover Readiness pada lingkungan sintetis.** Instalasi bersih dan alur dasar lulus. Serah terima operasional dan pengujian fisik lanjutan menunggu peninjauan pemilik.
+
+**Baseline** `c4a21737f978f279299959072dbdea20721aaea1`. Uji lokal memakai checkout Windows pada D:, Node 22.24.0, pnpm 10.34.10, Python 3.11.9, Docker Engine 29.10.2 dan image Alpine Linux amd64 yang sudah di-cache. Cluster memiliki port loopback acak, jaringan berlabel, direktori data tmpfs 256 MiB dan tanpa mount data host. Pemeriksaan identitas cluster dan akun runtime terbatas lulus sebelum layanan melayani permintaan. Konfigurasi sementara, akun, grant dan kunci MFA dibuat hanya untuk uji.
+
+| Pemeriksaan | Hasil yang diamati |
+|---|---|
+| Instalasi paket dan build | **LULUS.** Instalasi frozen dan pemeriksaan peer/engine selesai. Cache offline tidak memiliki satu paket terkunci (`mysql2@3.25.0`), sehingga satu paket diunduh ke store D:. Tidak ada perubahan versi atau lockfile. Build contracts, API dan web selesai. |
+| Database dan migrasi | **LULUS.** Skema awal belum memiliki tabel pengguna. Migrasi menggunakan login migrator yang mengasumsikan pemilik non-login. Delapan migrasi selesai dan cocok dengan checksum checkout. Deploy kedua dan grant runtime berhasil. |
+| Akun administrator dan MFA | **LULUS.** Operator membuat akun admin dan grant dengan SQL terjaga pada cluster kosong. Login pertama melalui HTTP meminta penyiapan MFA. Grant, TOTP, delapan kode pemulihan dan akses dashboard admin terverifikasi. CLI bootstrap lokal tidak diarahkan ke port instalasi lama. Jalur CLI telah dicakup oleh CI baseline. |
+| Mulai, berhenti dan mulai ulang | **LULUS.** NestJS hasil build dan Vite Preview menyajikan HTML dan readiness melalui loopback. Keduanya berhenti dan listener tidak menerima koneksi. Keduanya dimulai ulang pada origin yang sama; sesi dan riwayat tetap tersedia, lalu logout menolak sesi lama. |
+| Bukti privat dan smoke fungsional | **LULUS.** Administrator membuat dan menyediakan akun pegawai serta jadwal WIB. Dua QR menghasilkan satu catatan masuk dan pulang. Layanan membuat root bukti baru melalui pemeriksa ACL Windows, menerbitkan dua JPEG sintetis dan mengembalikannya ke akun pemilik. Pengajuan cuti dan unduhan PDF harian juga berhasil. |
+| Pembersihan | **LULUS pada uji akhir.** 14,8 detik dari pembuatan cluster sampai cleanup. PGDATA terukur 49.950.720 byte dan dua foto berjumlah 826 byte. Inventaris berlabel kosong untuk container, jaringan dan volume. Folder bukti baru dan dua file harness sementara dihapus. Pada percobaan sebelumnya, alur aplikasi lulus tetapi cleanup harness keliru menangani nama `.local`. Folder disposable itu dihapus setelah lokasi, kepemilikan dan isinya diperiksa. |
+| Pencetakan, aksesibilitas dan perangkat | **BELUM DIUJI.** Tidak ada cetak fisik A4, pembaca layar, uji iOS atau pengulangan pemeriksaan Android pada baseline ini. Uji HTTP memakai foto sintetis, tanpa kamera fisik. |
+
+Latihan instalasi ini memakai API terkompilasi dan preview pada port loopback acak. Penyiapan akun menggunakan jalur operator untuk port tersebut. Langkah operator interaktif di [panduan instalasi](phase-7e-2-panduan-instalasi-dan-pengguna.md) merupakan instruksi, bukan catatan pengulangan CLI lokal. Bukti lintas browser, CLI, smoke HTTP dan pemulihan terkoordinasi tetap merujuk pada dua pekerjaan CI yang lulus di baseline. [CI baseline](https://github.com/IsmaHaa12/presensi-desa-v2/actions/runs/52244135544)
+
+**Batas operasional:** gunakan root bukti baru. Root Windows lama dengan ACL turunan tetap memerlukan transisi yang disetujui terpisah. Tidak ada cutover, migrasi ke basis data persisten, perubahan ACL lama, penggunaan kunci MFA lama atau uji produksi. Semua delapan migrasi dan 237 file untracked yang mendahului Phase 7E dipertahankan, beserta laporan Phase 7E.1. Tidak ada perubahan kode aplikasi.
+
+**Untuk peninjauan pemilik:** tinjau [panduan instalasi dan pemakaian](phase-7e-2-panduan-instalasi-dan-pengguna.md) serta [panduan cadangan dan checklist demo](phase-7e-2-cadangan-dan-serah-terima.md). Issue #6 tetap terbuka, pengecualian Alpine berakhir 19 Januari 2027 UTC, dan Trixie tetap ditolak. Produksi, kredensial nyata dan data pegawai nyata tetap **NO-GO**.
