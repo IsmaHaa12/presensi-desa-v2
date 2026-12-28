@@ -42,6 +42,11 @@ jobs:
         run: pnpm --filter @sipdes/web exec node --test test/device-preview.test.mjs
       - name: Production builds
         run: pnpm build
+      - name: Scoped R5 security regressions
+        run: |
+          node --test apps/api/test/scoped-security.test.mjs
+          python3 -B scripts/recovery-pilot/test_evidence_reader.py
+          python3 -B scripts/recovery-pilot/test_evidence_namespace.py
       - name: Start disposable PostgreSQL
         run: bash scripts/ci-database.sh start
       - name: Fresh deploy, repeat deploy, checksum and drift verification

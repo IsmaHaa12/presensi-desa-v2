@@ -350,6 +350,7 @@ describe('authentication against PostgreSQL', () => {
   it('requires an HTTPS production origin and issues Secure host-only cookies', async () => {
     const secureOrigin = 'https://sipdes.example.test';
     vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'false');
     vi.stubEnv('AUTH_ORIGIN', secureOrigin);
     vi.stubEnv('AUTH_CSRF_SECRET', newTokenForTest());
     let secureApp: NestExpressApplication | undefined;
@@ -371,6 +372,7 @@ describe('authentication against PostgreSQL', () => {
       expect(cookie).not.toMatch(/Domain=/i);
     } finally {
       await secureApp?.close();
+      vi.stubEnv('AUTH_ALLOW_INSECURE_LOCAL_HTTP', 'true');
       vi.stubEnv('NODE_ENV', 'test');
       vi.stubEnv('AUTH_ORIGIN', browserOrigin);
       vi.stubEnv('AUTH_CSRF_SECRET', undefined);

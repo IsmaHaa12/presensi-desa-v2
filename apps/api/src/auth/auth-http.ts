@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
+import { requiresRestrictedDatabase } from '../database/database-url.js';
 
 const csrfLifetimeMs = 10 * 60 * 1000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -22,7 +23,7 @@ function cookieValue(request: Request, name: string) {
 
 @Injectable()
 export class AuthHttp {
-  private readonly secure = process.env.NODE_ENV === 'production';
+  private readonly secure = requiresRestrictedDatabase();
   private readonly enabled = this.secure || process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP === 'true';
   private readonly origin: string;
   private readonly secret: Buffer;
@@ -31,15 +32,21 @@ export class AuthHttp {
   private readonly pendingCookie = this.secure ? '__Host-sipdes-mfa' : 'sipdes_local_mfa';
 
   constructor() {
+    const local = process.env.AUTH_ALLOW_INSECURE_LOCAL_HTTP;
+    if (!['development', 'test', 'staging', 'production'].includes(process.env.NODE_ENV ?? 'development')
+        || (local !== undefined && local !== 'true' && local !== 'false') || (this.secure && local === 'true')) {
+      throw new Error('Invalid authentication deployment mode.');
+    }
     this.origin = process.env.AUTH_ORIGIN ?? (this.secure ? '' : 'http://127.0.0.1:5173');
-    const origin = new URL(this.origin);
+    const origin = URL.parse(this.origin);
+    if (!origin) throw new Error('Invalid AUTH_ORIGIN.');
     const allowedProtocol = this.secure ? origin.protocol === 'https:'
       : origin.protocol === 'http:' && origin.hostname === '127.0.0.1';
     if (origin.origin !== this.origin || !allowedProtocol) throw new Error('Invalid AUTH_ORIGIN.');
 
     const configured = process.env.AUTH_CSRF_SECRET;
     if (this.secure && (!configured || !tokenPattern.test(configured))) {
-      throw new Error('Production requires a 32-byte base64url AUTH_CSRF_SECRET.');
+      throw new Error('Restricted authentication requires a 32-byte base64url AUTH_CSRF_SECRET.');
     }
     this.secret = configured && tokenPattern.test(configured) ? Buffer.from(configured, 'base64url') : randomBytes(32);
   }
