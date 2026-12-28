@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Dir } from 'node:fs';
-import { link, lstat, mkdir, open, opendir, realpath, unlink } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { privateEvidence } from './private-reader.js';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,9 +14,7 @@ import { PrismaService } from '../database/prisma.service.js';
 
 export const maxEvidenceBytes = 1_500_000;
 const maxPixels = 1920 * 1440;
-const orphanGraceMs = 60 * 60 * 1000;
 const objectName = /^attendance-[a-f0-9]{32}\.jpg$/;
-const stagedName = /^attendance-[a-f0-9]{32}\.part$/;
 
 export function sha256(bytes: Buffer | string) {
   return createHash('sha256').update(bytes).digest('hex');
@@ -81,7 +78,7 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
   private readers = 0;
   private pending = 0;
   private timer?: NodeJS.Timeout;
-  private directory?: Dir;
+  private sweepCursor = '';
   private sweep?: Promise<void>;
   private readonly logger = new Logger(EvidenceStorage.name);
 
@@ -94,7 +91,6 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() {
     clearInterval(this.timer);
     await this.sweep;
-    await this.directory?.close();
   }
 
   async withUpload<T>(request: Request, work: (image: StagedEvidence) => Promise<T>) {
@@ -106,22 +102,14 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
       const root = await this.location();
       const stem = 'attendance-' + randomBytes(16).toString('hex');
       const key = stem + '.jpg';
-      const staged = join(root, stem + '.part');
-      const handle = await open(staged, 'wx', 0o600);
-      try {
-        try {
-          await handle.writeFile(normalized);
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        return await work({
-          key, rawDigest: sha256(raw), digest: sha256(normalized), bytes: normalized.length,
-          publish: () => link(staged, join(root, key)),
-        });
-      } finally {
-        await unlink(staged).catch(() => undefined);
-      }
+      const digest = sha256(normalized);
+      const binding = this.rootIdentity!;
+      return await work({
+        key, rawDigest: sha256(raw), digest, bytes: normalized.length,
+        publish: async () => {
+          await privateEvidence(root, [binding, 'publish', key, String(normalized.length), digest], 128, normalized);
+        },
+      });
     } finally {
       this.pending--;
     }
@@ -162,31 +150,21 @@ export class EvidenceStorage implements OnModuleInit, OnModuleDestroy {
     if (!inside(base, path) || dirname(path) !== base) {
       throw new Error('Attendance evidence requires a private project data directory.');
     }
-    await mkdir(base, { recursive: true, mode: 0o700 });
-    if (await realpath(base) !== base) throw new Error('Private data directory must not be linked.');
     this.rootIdentity = (await privateEvidence(path, ['init'], 128)).toString('ascii');
     return path;
   }
 
   private async sweepBatch() {
     const root = await this.location();
-    this.directory ??= await opendir(root);
-    const cutoff = Date.now() - orphanGraceMs;
-    for (let count = 0; count < 200; count++) {
-      const entry = await this.directory.read();
-      if (!entry) {
-        await this.directory.close();
-        this.directory = undefined;
-        break;
-      }
-      if (!entry.isFile() || (!objectName.test(entry.name) && !stagedName.test(entry.name))) continue;
-      const path = join(root, entry.name);
-      const info = await lstat(path).catch(() => undefined);
-      if (!info?.isFile() || info.mtimeMs >= cutoff) continue;
-      if (objectName.test(entry.name) && await this.db.attendanceEvidence.findUnique({
-        where: { objectKey: entry.name }, select: { id: true },
-      })) continue;
-      await unlink(path).catch(() => undefined);
-    }
+    const binding = this.rootIdentity!;
+    const batch = await privateEvidence(root, [binding, 'scan', this.sweepCursor], 65536);
+    const [cursor, candidates]: [string, [string, string][]] = JSON.parse(batch.toString('utf8'));
+    const keys = candidates.map(([name]) => name).filter(name => objectName.test(name));
+    const referenced = new Set((await this.db.attendanceEvidence.findMany({
+      where: { objectKey: { in: keys } }, select: { objectKey: true },
+    })).map(row => row.objectKey));
+    const remove = candidates.filter(([name]) => !referenced.has(name));
+    if (remove.length) await privateEvidence(root, [binding, 'remove'], 128, Buffer.from(JSON.stringify(remove)));
+    this.sweepCursor = cursor;
   }
 }
